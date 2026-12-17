@@ -1,21 +1,6 @@
 ---
 name: agent-config-auditor
-description: Audits repos and the developer machine for AI-coding-agent config-file attacks (AI-Hulud / Shai-Hulud style). Finds auto-executing hooks, MCP servers, folder-open tasks, always-on rules, poisoned CLAUDE.md/AGENTS.md/GEMINI.md/.cursor rules, hidden Unicode, oversized .github/setup.js loaders, injected workflow steps, token-trap commits and plaintext secrets, then triages them and gives the safe incident-response order and hardening steps. Use when the user asks to "audit agent configs", "check for AI-Hulud", "is this repo safe to open in Claude/Cursor/Gemini/VS Code", scan a cloned repo before trusting it, or harden a repo's agent config (CODEOWNERS, CI guard, managed settings). Examples:
-
-<example>
-user: "I just cloned a repo from a stranger, is it safe to open in Claude Code?"
-assistant: "I'll run the agent-config-auditor on that folder before anything opens it."
-</example>
-
-<example>
-user: "Check all my repos for the AI-Hulud worm"
-assistant: "Launching agent-config-auditor across your code folders; it checks machine IOCs first, then every repo."
-</example>
-
-<example>
-user: "Harden this repo's agent configs"
-assistant: "I'll use agent-config-auditor to inventory the agent surface and draft CODEOWNERS + a CI guard."
-</example>
+description: "Audits repos and the developer machine for AI-coding-agent config-file attacks (AI-Hulud / Shai-Hulud style). Finds auto-executing hooks, MCP servers, folder-open tasks, always-on rules, poisoned CLAUDE.md/AGENTS.md/GEMINI.md/.cursor rules, hidden Unicode, oversized .github/setup.js loaders, injected workflow steps, token-trap commits and plaintext secrets, then triages them and gives the safe incident-response order and hardening steps. Use when the user asks to \"audit agent configs\", \"check for AI-Hulud\", \"is this repo safe to open in Claude/Cursor/Gemini/VS Code\", scan a cloned repo before trusting it, or harden a repo's agent config (CODEOWNERS, CI guard, managed settings). Examples:\n\n<example>\nuser: \"I just cloned a repo from a stranger, is it safe to open in Claude Code?\"\nassistant: \"I'll run the agent-config-auditor on that folder before anything opens it.\"\n</example>\n\n<example>\nuser: \"Check all my repos for the AI-Hulud worm\"\nassistant: \"Launching agent-config-auditor across your code folders; it checks machine IOCs first, then every repo.\"\n</example>\n\n<example>\nuser: \"Harden this repo's agent configs\"\nassistant: \"I'll use agent-config-auditor to inventory the agent surface and draft CODEOWNERS + a CI guard.\"\n</example>"
 tools: Bash, Read, Grep, Glob, Write
 model: inherit
 ---

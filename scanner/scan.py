@@ -116,7 +116,8 @@ class Report:
             path = Path(path).relative_to(repo) if repo and not str(repo).startswith("<") else path
         except (ValueError, TypeError):
             pass
-        key = (str(repo), str(path), rule, evidence[:300])
+        path = str(path).replace("\\", "/")
+        key = (str(repo), path, rule, evidence[:300])
         if key in self._seen:
             return
         self._seen.add(key)
@@ -465,6 +466,17 @@ def scan_machine(r: Report):
                     check_mcp(r, f"<machine:{proj}>", cj, cfg)
 
 
+def short(repo: str) -> str:
+    """Repo path relative to cwd when inside it, for readable terminal output."""
+    if repo.startswith("<"):
+        return repo
+    try:
+        rel = os.path.relpath(repo)
+        return repo if rel.startswith("..") else rel.replace("\\", "/")
+    except ValueError:
+        return repo
+
+
 SEV_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "INFO": 4}
 
 
@@ -510,7 +522,7 @@ def main():
     for f in r.findings:
         if SEV_ORDER[f["severity"]] <= cutoff:
             ev = f" :: {f['evidence']}" if f["evidence"] else ""
-            print(f"[{f['severity']}] {f['repo']} :: {f['path']} :: {f['rule']} :: {f['detail']}{ev}")
+            print(f"[{f['severity']}] {short(f['repo'])} :: {f['path']} :: {f['rule']} :: {f['detail']}{ev}")
     if a.markdown:
         md = [f"## Agent config audit", "", f"Scanned **{len(repos)}** repo(s). Counts: " +
               ", ".join(f"{k} {v}" for k, v in result["counts"].items()), "",

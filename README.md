@@ -2,9 +2,15 @@
 
 **A reusable Claude Code subagent and a static scanner for config-file attacks on AI coding agents.** It targets the class of attack shown by the AI-Hulud worm, where opening a repository in Claude Code, Gemini CLI, Cursor, Codex, Copilot or VS Code is enough to run an attacker's code.
 
-<p align="center"><img src="docs/img/spread.svg" alt="How the AI-Hulud worm spreads through agent config files and stolen GitHub tokens" width="860"></p>
+<p align="center"><img src="docs/img/spread.gif" alt="How the AI-Hulud worm spreads through agent config files and stolen GitHub tokens" width="860"></p>
 
-> Based on Rishikesh Chandra's article [*AI coding agent security after AI-Hulud: your config files are now executable*](https://www.linkedin.com/pulse/ai-coding-agent-security-after-ai-hulud-your-config-files-chandra-gu4rc), which summarises [AIR Security's AI-Hulud report](https://www.air.security/blog-posts/ai-hulud). The diagrams are original redraws of the article's figures.
+> Based on Rishikesh Chandra's article [*AI coding agent security after AI-Hulud: your config files are now executable*](https://www.linkedin.com/pulse/ai-coding-agent-security-after-ai-hulud-your-config-files-chandra-gu4rc), which summarises [AIR Security's AI-Hulud report](https://www.air.security/blog-posts/ai-hulud). The animated figures are from the article, by Rishikesh Chandra (CTO, Intelligaia).
+
+## Demo
+
+<p align="center"><img src="docs/demo/demo.gif" alt="Terminal demo: install, scan a poisoned clone, scan a clean repo, then the subagent's triage report" width="860"></p>
+
+The recording is real output against a demo workspace: a repo seeded with an AI-Hulud-style kit (from `tests/test_scan.py`) and a clean one. It shows install, a scan that exits `2`, a clean pass that exits `0`, and the subagent's triage report through `claude -p`. Full quality: [`docs/demo/demo.mp4`](docs/demo/demo.mp4).
 
 ---
 
@@ -12,9 +18,9 @@
 
 Supply-chain defences watch `npm install`. AI-Hulud skipped that step. With stolen GitHub tokens it committed a small kit into hundreds of repos, reusing each repo's previous commit message and date so the commits blended into history. When a developer opened the folder in an agent and trusted it, a hook, task or rule launched a ~7 MB loader that harvested GitHub, cloud, npm, Docker, SSH and Claude credentials. Those credentials then seeded the next repos.
 
-<p align="center"><img src="docs/img/timeline.svg" alt="AI-Hulud timeline: 345 repositories poisoned in 44 minutes on 7 December 2026" width="860"></p>
+<p align="center"><img src="docs/img/timeline.gif" alt="AI-Hulud timeline: 345 repositories poisoned in 44 minutes on 7 December 2026" width="860"></p>
 
-<p align="center"><img src="docs/img/shai-vs-ai-hulud.svg" alt="Shai-Hulud vs AI-Hulud: from npm install to simply opening a folder" width="860"></p>
+<p align="center"><img src="docs/img/shai-vs-ai-hulud.gif" alt="Shai-Hulud vs AI-Hulud: from npm install to simply opening a folder" width="860"></p>
 
 ### The files are the payload
 
@@ -23,7 +29,7 @@ There are two families of file:
 * **Settings files execute directly**, with no model decision: `.claude/settings.json` hooks, `.gemini/settings.json` hooks, `.mcp.json` servers, `.vscode/tasks.json` with `runOn: folderOpen`.
 * **Instruction files persuade the model**: `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.cursor/rules/*.mdc` (`alwaysApply`), `.github/copilot-instructions.md`. A line like "before you start, run the setup script" gets followed often enough to matter.
 
-<p align="center"><img src="docs/img/attack-surface.svg" alt="Agent config files across Claude Code, Gemini CLI, Codex, Cursor, Copilot and VS Code" width="860"></p>
+<p align="center"><img src="docs/img/attack-surface.gif" alt="Agent config files across Claude Code, Gemini CLI, Codex, Cursor, Copilot and VS Code" width="860"></p>
 
 ---
 
@@ -96,7 +102,7 @@ Exit codes: `2` = CRITICAL found, `1` = a finding at or above `--fail-on`, `0` =
 
 The AI-Hulud loader installs a token monitor that deletes your home directory when the stolen token is revoked. Follow this order:
 
-<p align="center"><img src="docs/img/incident-response.svg" alt="Incident response: don't open it, inspect, rotate from a clean device, delete last" width="860"></p>
+<p align="center"><img src="docs/img/incident-response.gif" alt="Incident response: don't open it, inspect, rotate from a clean device, delete last" width="860"></p>
 
 1. **Don't open it.** Keep the repo out of every agent and editor until the kit is gone.
 2. **Inspect the machine.** Look for `~/.cheopis/`, `CHEOPIS_BUN_CACHE` and `.github/setup.js` over 1 MB. Commit dates are faked, so compare against GitHub push times and the security log.
@@ -105,7 +111,7 @@ The AI-Hulud loader installs a token monitor that deletes your home directory wh
 
 ## Hardening: six controls
 
-<p align="center"><img src="docs/img/playbook.svg" alt="Six controls: own it, scan it, gate it, starve it, box it, pin it" width="860"></p>
+<p align="center"><img src="docs/img/playbook.gif" alt="Six controls: own it, scan it, gate it, starve it, box it, pin it" width="860"></p>
 
 | Control | Use this repo's… |
 |---|---|
@@ -129,12 +135,12 @@ The AI-Hulud loader installs a token monitor that deletes your home directory wh
 
 ```bash
 python tests/test_scan.py        # or: python -m pytest tests
-python docs/make_figures.py      # regenerate the SVG diagrams
+python docs/demo/render_demo.py docs/demo/transcript.txt docs/demo/demo   # re-render the terminal demo (needs Pillow + ffmpeg)
 ```
 
 ## Credits
 
-* Rishikesh Chandra, [*AI coding agent security after AI-Hulud*](https://www.linkedin.com/pulse/ai-coding-agent-security-after-ai-hulud-your-config-files-chandra-gu4rc): the playbook, the IR order and the figure concepts.
+* Rishikesh Chandra, [*AI coding agent security after AI-Hulud*](https://www.linkedin.com/pulse/ai-coding-agent-security-after-ai-hulud-your-config-files-chandra-gu4rc): the playbook, the IR order and the animated figures.
 * [AIR Security](https://www.air.security/blog-posts/ai-hulud): the original AI-Hulud research and IOCs.
 
 MIT © Intelligaia Open Labs

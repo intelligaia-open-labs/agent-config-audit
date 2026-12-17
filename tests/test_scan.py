@@ -54,5 +54,16 @@ def test_clean_repo_passes():
         assert p.returncode == 0, p.stdout
 
 
+def test_agent_frontmatter_parses():
+    """Claude Code silently skips an agent whose YAML frontmatter is invalid."""
+    try:
+        import yaml
+    except ImportError:
+        return
+    md = (Path(__file__).resolve().parents[1] / "agents" / "agent-config-auditor.md").read_text(encoding="utf-8")
+    fm = yaml.safe_load(md.split("---", 2)[1])
+    assert fm["name"] == "agent-config-auditor" and fm["description"] and fm["tools"]
+
+
 if __name__ == "__main__":
-    test_detects_kit(); test_clean_repo_passes(); print("ok")
+    test_detects_kit(); test_clean_repo_passes(); test_agent_frontmatter_parses(); print("ok")
