@@ -1,0 +1,13 @@
+# "Own it": every agent config change needs a named reviewer.
+# Replace @your-org/security with a real team or user.
+/.claude/                         @your-org/security
+/.gemini/                         @your-org/security
+/.cursor/                         @your-org/security
+/.vscode/                         @your-org/security
+/.codex/                          @your-org/security
+/.mcp.json                        @your-org/security
+/.github/                         @your-org/security
+/.cursorrules                     @your-org/security
+**/AGENTS.md                      @your-org/security
+**/CLAUDE.md                      @your-org/security
+**/GEMINI.md                      @your-org/security

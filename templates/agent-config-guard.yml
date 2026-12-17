@@ -1,0 +1,36 @@
+# Copy to .github/workflows/agent-config-guard.yml
+# "Scan it": fails the PR when agent config gains auto-run code, hidden Unicode,
+# oversized loaders, AI-Hulud IOCs or plaintext secrets; lists every changed agent path.
+name: agent-config-guard
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      # Pinned to a commit SHA ("Pin it"). actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch scanner (pin to a commit SHA of this repo in production)
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/intelligaia-open-labs/agent-config-audit/main/scanner/scan.py" -o "$RUNNER_TEMP/scan.py"
+      - name: Changed agent config paths
+        if: github.event_name == 'pull_request'
+        run: |
+          {
+            echo "### Agent config paths changed in this PR"
+            git diff --name-only "origin/${{ github.base_ref }}...HEAD" -- \
+              .claude .gemini .cursor .vscode .codex .windsurf .mcp.json .github \
+              '*AGENTS.md' '*CLAUDE.md' '*GEMINI.md' .cursorrules .windsurfrules \
+              | sed 's/^/- `/; s/$/` (needs CODEOWNERS review)/' || true
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Scan
+        run: |
+          python3 -I "$RUNNER_TEMP/scan.py" . --no-machine --min-severity MEDIUM \
+            --fail-on HIGH --markdown "$GITHUB_STEP_SUMMARY"

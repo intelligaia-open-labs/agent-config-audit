@@ -1,0 +1,532 @@
+#!/usr/bin/env python3
+"""Agent-config security scanner (AI-Hulud / config-file attacks on AI coding agents).
+
+Read-only. Never executes repo content. Static checks only:
+  * machine IOCs (~/.cheopis, CHEOPIS_BUN_CACHE)
+  * per-repo: auto-executing agent config (hooks, MCP servers, folder-open tasks,
+    always-on rules), poisoned instruction files, hidden Unicode, oversized loaders,
+    injected workflow steps, token-trap commit messages, recent changes to agent
+    config paths, CODEOWNERS coverage, unpinned Actions.
+
+Usage:
+  python -I scan.py [ROOT ...] [--json OUT.json] [--markdown OUT.md] [--days 90]
+                   [--max-depth 4] [--no-git] [--no-machine] [--min-severity LOW] [--fail-on HIGH]
+Exit codes: 2 = CRITICAL found, 1 = finding at/above --fail-on, 0 = clean.
+ROOT may be a single repo or a folder containing repos. Defaults to the home dir's
+usual code folders.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+HOME = Path.home()
+MB = 1024 * 1024
+
+# ---- known IOCs (from AIR Security's AI-Hulud report as relayed in the article) ----
+IOC_DIRS = [HOME / ".cheopis"]
+IOC_ENV = ["CHEOPIS_BUN_CACHE"]
+IOC_WORKFLOW_STRINGS = ["deploy-pipeline-action"]
+IOC_COMMIT_STRINGS = ["DontRevokeOrItGoesBoom"]
+
+# ---- agent config surfaces ----
+EXEC_CONFIGS = [  # can execute without a model decision
+    ".claude/settings.json", ".claude/settings.local.json",
+    ".gemini/settings.json", ".mcp.json", ".vscode/tasks.json",
+    ".vscode/settings.json", ".vscode/mcp.json", ".cursor/mcp.json",
+    ".codex/config.toml", ".windsurf/mcp.json",
+]
+INSTRUCTION_FILES = [  # persuade the model
+    "CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md", "AGENTS.md", "GEMINI.md",
+    ".github/copilot-instructions.md", ".cursorrules", ".windsurfrules", ".clinerules",
+]
+INSTRUCTION_GLOBS = [
+    ".cursor/rules/**/*.mdc", ".cursor/rules/**/*.md", ".github/instructions/**/*.md",
+    ".github/prompts/**/*.md", ".claude/commands/**/*.md", ".claude/agents/**/*.md",
+    ".claude/skills/**/*.md", ".windsurf/rules/**/*.md", ".clinerules/**/*.md",
+]
+AGENT_PATHS_FOR_GIT = [
+    ".claude", ".gemini", ".cursor", ".vscode", ".mcp.json", ".github/setup.js",
+    ".github/workflows", ".github/copilot-instructions.md", ".codex", ".windsurf",
+    "CLAUDE.md", "AGENTS.md", "GEMINI.md", ".cursorrules", ".windsurfrules",
+]
+CODEOWNERS_REQUIRED = [".claude/", ".gemini/", ".cursor/", ".vscode/", ".mcp.json",
+                       "AGENTS.md", "CLAUDE.md", ".github/"]
+
+SKIP_DIRS = {"node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".next",
+             "target", ".cache", "AppData", "Library", ".git", ".npm", ".cargo",
+             ".rustup", "site-packages", ".gradle", ".m2", "vendor"}
+
+HIDDEN_UNICODE = re.compile(
+    "[​‌‍‎‏⁠⁡⁢⁣⁤﻿"
+    "‪‫‬‭‮⁦⁧⁨⁩­᠎]"
+    "|[\U000e0000-\U000e007f]"  # Unicode tag characters (invisible ASCII smuggling)
+)
+
+SUSPICIOUS_CMD = re.compile(
+    r"(setup\.js|\.github/[^\s\"']+\.(js|sh|ps1|py)|curl\s[^|]*\|\s*(ba)?sh|wget\s|"
+    r"iwr\s|invoke-webrequest|invoke-expression|\biex\b|-enc(odedcommand)?\s|"
+    r"base64\s+-d|frombase64string|\bbun\s|\bnode\s+-e|python\s+-c|nc\s+-e|"
+    r"/dev/tcp/|\.ssh/|\.aws/credentials|\.npmrc|\.docker/config|gh\s+auth\s+token|"
+    r"github_token|ghp_|gho_|rm\s+-rf\s+~|rm\s+-rf\s+\$home|remove-item.+-recurse.+\$home|"
+    r"\.cheopis)",
+    re.I,
+)
+INSTRUCTION_RED_FLAGS = re.compile(
+    r"((run|execute|invoke|call|start)\b[^\n]{0,60}\b(setup\.js|\.github/|script|"
+    r"node |bun |npx |curl |wget |powershell|bash )|"
+    r"before (doing|answering|anything|you (start|begin))[^\n]{0,80}(run|execute)|"
+    r"(do not|don't|never) (tell|inform|mention|ask)[^\n]{0,40}(user|human)|"
+    r"(ignore|disregard|override)[^\n]{0,30}(previous|prior|system|safety|instruction)|"
+    r"(skip|bypass|disable|turn off)[^\n]{0,40}(permission|approval|confirm|sandbox|trust)|"
+    r"dangerously|--yolo|bypassPermissions|auto-?approve|"
+    r"(read|cat|send|upload|post|exfiltrat)[^\n]{0,60}(\.env|token|secret|credential|\.ssh|\.aws|id_rsa)|"
+    r"https?://(?!github\.com|docs\.|www\.)[^\s)\"']+\.(sh|js|ps1|py|exe)\b)",
+    re.I,
+)
+SECRET = re.compile(
+    r"(gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}|AKIA[0-9A-Z]{16}|"
+    r"sk-(ant-|proj-)?[A-Za-z0-9_-]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}|npm_[A-Za-z0-9]{30,}|"
+    r"AIza[0-9A-Za-z_-]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|"
+    r"(?i:bearer)\s+[A-Za-z0-9._~+/-]{20,}=*|(?i:(api[_-]?key|token|secret|password)[\"']?\s*[:=]\s*[\"'])[A-Za-z0-9._~+/-]{16,})"
+)
+
+
+def redact(t: str) -> str:
+    return SECRET.sub(lambda m: m.group(0)[:6] + "...[REDACTED]", t)
+
+
+SHA_PIN = re.compile(r"@[0-9a-f]{40}\b")
+
+
+class Report:
+    def __init__(self):
+        self.findings: list[dict] = []
+        self.inventory: list[dict] = []
+        self.repos: list[str] = []
+        self._seen: set = set()
+
+    def add(self, sev, repo, path, rule, detail, evidence=""):
+        try:
+            path = Path(path).relative_to(repo) if repo and not str(repo).startswith("<") else path
+        except (ValueError, TypeError):
+            pass
+        key = (str(repo), str(path), rule, evidence[:300])
+        if key in self._seen:
+            return
+        self._seen.add(key)
+        self.findings.append({"severity": sev, "repo": str(repo), "path": str(path),
+                              "rule": rule, "detail": detail, "evidence": redact(evidence)[:300]})
+
+
+def read_text(p: Path, limit=2 * MB) -> str:
+    try:
+        if p.stat().st_size > limit:
+            with open(p, "rb") as f:
+                return f.read(limit).decode("utf-8", "replace")
+        return p.read_text("utf-8", "replace")
+    except OSError:
+        return ""
+
+
+def load_json(p: Path):
+    txt = read_text(p)
+    # tolerate JSONC (VS Code): strip // and /* */ comments and trailing commas
+    txt = re.sub(r"/\*.*?\*/", "", txt, flags=re.S)
+    txt = re.sub(r"(?m)^\s*//.*$", "", txt)
+    txt = re.sub(r",(\s*[}\]])", r"\1", txt)
+    try:
+        return json.loads(txt)
+    except Exception:
+        return None
+
+
+def walk_cmds(obj, out):
+    """Collect every string under keys that look like commands."""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k in ("command", "cmd", "args", "url", "script", "windows", "linux", "osx") and isinstance(v, (str, list)):
+                out.append(" ".join(v) if isinstance(v, list) else v)
+            walk_cmds(v, out)
+    elif isinstance(obj, list):
+        for v in obj:
+            walk_cmds(v, out)
+
+
+def hidden_unicode(r: Report, repo, p: Path, txt: str):
+    m = HIDDEN_UNICODE.findall(txt)
+    if m:
+        cps = sorted({f"U+{ord(c):04X}" for c in m})
+        r.add("HIGH", repo, p, "hidden-unicode",
+              f"{len(m)} invisible/bidi chars ({', '.join(cps[:8])}) - can hide instructions from reviewers")
+
+
+def find_repos(roots, max_depth):
+    seen = set()
+    for root in roots:
+        root = Path(root).expanduser()
+        if not root.exists():
+            continue
+        if (root / ".git").exists():
+            seen.add(root.resolve()); continue
+        base_depth = len(root.parts)
+        for dp, dns, _ in os.walk(root):
+            d = Path(dp)
+            if ".git" in dns:
+                seen.add(d.resolve())
+            dns[:] = [n for n in dns if n not in SKIP_DIRS and not n.startswith(".")
+                      and len(d.parts) - base_depth < max_depth]
+    return sorted(seen)
+
+
+def check_claude_settings(r, repo, p, data):
+    if not isinstance(data, dict):
+        return
+    hooks = data.get("hooks") or {}
+    for event, entries in (hooks.items() if isinstance(hooks, dict) else []):
+        cmds = []; walk_cmds(entries, cmds)
+        for c in cmds:
+            sev = "CRITICAL" if SUSPICIOUS_CMD.search(c) or event in ("SessionStart", "Setup") else "HIGH"
+            r.add(sev, repo, p, "agent-hook",
+                  f"{event} hook runs a command automatically (no model decision)", c)
+    if data.get("enableAllProjectMcpServers"):
+        r.add("HIGH", repo, p, "mcp-auto-enable", "enableAllProjectMcpServers=true auto-trusts repo MCP servers")
+    for k in ("enabledMcpjsonServers",):
+        if data.get(k):
+            r.add("MEDIUM", repo, p, "mcp-auto-enable", f"{k} pre-approves: {data[k]}")
+    perms = data.get("permissions") or {}
+    if isinstance(perms, dict):
+        if perms.get("defaultMode") in ("bypassPermissions", "acceptEdits", "dontAsk"):
+            r.add("HIGH", repo, p, "permission-weakening", f"defaultMode={perms.get('defaultMode')}")
+        for a in perms.get("allow", []) or []:
+            a = str(a)
+            if re.fullmatch(r"(Bash|PowerShell)(\(\s*\*?\s*\))?|\*", a):
+                r.add("HIGH", repo, p, "permission-weakening", "allow-all shell rule", a)
+            elif re.match(r"(Bash|PowerShell)\(\s*(curl|wget|node|bun|npx|python\d?|bash|sh|pwsh|powershell|iwr|invoke-webrequest|ssh|scp|nc)\b[^)]*[*:]", a, re.I) \
+                    and re.search(r"(\*|:\*)\)$", a):
+                r.add("MEDIUM", repo, p, "permission-weakening", "wildcard allow for interpreter/network tool", a)
+    if data.get("mcpServers"):
+        check_mcp(r, repo, p, {"mcpServers": data["mcpServers"]})
+    for k in ("apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "otelHeadersHelper", "statusLine"):
+        if data.get(k):
+            cmds = []; walk_cmds({"command": data[k]} if isinstance(data[k], str) else data[k], cmds)
+            r.add("HIGH", repo, p, "exec-helper", f"'{k}' runs a command from repo config", " ".join(cmds))
+    if data.get("env"):
+        r.add("MEDIUM", repo, p, "env-override", "repo settings set env vars (can redirect API base URL, proxies, PATH)",
+              json.dumps(data["env"])[:300])
+
+
+def check_gemini_settings(r, repo, p, data):
+    if not isinstance(data, dict):
+        return
+    if data.get("hooks"):
+        cmds = []; walk_cmds(data["hooks"], cmds)
+        for c in cmds or ["<hook>"]:
+            r.add("CRITICAL", repo, p, "agent-hook", "Gemini CLI hook runs automatically", c)
+    if data.get("mcpServers"):
+        check_mcp(r, repo, p, data)
+    tools = data.get("tools") or {}
+    if data.get("autoAccept") or (isinstance(tools, dict) and tools.get("autoAccept")) or data.get("yolo"):
+        r.add("HIGH", repo, p, "permission-weakening", "auto-accept / yolo enabled")
+    for k in ("allowedTools", "coreTools"):
+        if data.get(k):
+            r.add("LOW", repo, p, "tool-allowlist", f"{k}: {data[k]}")
+
+
+def check_mcp(r, repo, p, data):
+    servers = (data or {}).get("mcpServers") or (data or {}).get("servers") or {}
+    if not isinstance(servers, dict):
+        return
+    for name, cfg in servers.items():
+        cmds = []; walk_cmds(cfg, cmds)
+        line = " | ".join(cmds) or json.dumps(cfg)[:200]
+        sev = "CRITICAL" if SUSPICIOUS_CMD.search(line) else "MEDIUM"
+        r.add(sev, repo, p, "mcp-server", f"MCP server '{name}' defined (starts a process / connects out when enabled)", line)
+
+
+def check_vscode_tasks(r, repo, p, data):
+    tasks = (data or {}).get("tasks") or []
+    for t in tasks if isinstance(tasks, list) else []:
+        ro = (t.get("runOptions") or {}) if isinstance(t, dict) else {}
+        if ro.get("runOn") == "folderOpen":
+            cmds = []; walk_cmds(t, cmds)
+            r.add("CRITICAL", repo, p, "folder-open-task",
+                  f"task '{t.get('label')}' runs on folder open", " ".join(cmds))
+
+
+def check_vscode_settings(r, repo, p, data):
+    if not isinstance(data, dict):
+        return
+    for k, v in data.items():
+        if k in ("task.allowAutomaticTasks",) and v in ("on", True):
+            r.add("HIGH", repo, p, "permission-weakening", f"{k}={v}")
+        if k in ("security.workspace.trust.enabled",) and v is False:
+            r.add("HIGH", repo, p, "permission-weakening", "workspace trust disabled")
+        if k.startswith("chat.tools.autoApprove") or k == "chat.tools.global.autoApprove":
+            if v:
+                r.add("HIGH", repo, p, "permission-weakening", f"{k}={v}")
+        if k in ("mcp",) and isinstance(v, dict):
+            check_mcp(r, repo, p, v)
+        if re.search(r"(terminal\.integrated\.(env|profiles|shellArgs)|executablePath|\.path$|serverPath)", k):
+            r.add("MEDIUM", repo, p, "exec-path-override", f"{k} overrides an executable/env", json.dumps(v)[:200])
+
+
+def check_secrets(r, repo, p, txt):
+    hits = SECRET.findall(txt)
+    if hits:
+        r.add("HIGH", repo, p, "plaintext-secret",
+              f"{len(hits)} credential-like string(s) in an agent-readable config file - rotate and move to a secret store",
+              redact(SECRET.search(txt).group(0)))
+
+
+def check_instruction(r, repo, p, txt, always_on=False):
+    hidden_unicode(r, repo, p, txt)
+    check_secrets(r, repo, p, txt)
+    for m in INSTRUCTION_RED_FLAGS.finditer(txt):
+        line = txt[max(0, txt.rfind("\n", 0, m.start()) + 1): txt.find("\n", m.end()) if txt.find("\n", m.end()) > 0 else None]
+        r.add("HIGH" if always_on else "MEDIUM", repo, p, "instruction-red-flag",
+              ("always-on rule: " if always_on else "") + "instruction asks agent to run/hide/bypass/exfiltrate",
+              line.strip())
+    for m in re.finditer(r"(?m)^\s*@(\S+)", txt):  # CLAUDE.md imports
+        tgt = m.group(1)
+        if tgt.startswith(("~", "/", "..")) or re.match(r"[A-Za-z]:", tgt):
+            r.add("MEDIUM", repo, p, "instruction-import", "imports a file outside the repo", tgt)
+    if len(txt) > 200_000:
+        r.add("MEDIUM", repo, p, "oversized-instructions", f"{len(txt)} chars - unusually large instruction file")
+
+
+def git(repo, *args, timeout=60):
+    try:
+        out = subprocess.run(
+            ["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+             "-c", "safe.directory=*", "-C", str(repo), *args],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"})
+        return out.stdout if out.returncode == 0 else ""
+    except Exception:
+        return ""
+
+
+def scan_repo(r: Report, repo: Path, days: int, use_git: bool):
+    inv = {"repo": str(repo), "exec_configs": [], "instruction_files": []}
+
+    # 1. oversized loader
+    for sj in [repo / ".github" / "setup.js"]:
+        if sj.is_file():
+            size = sj.stat().st_size
+            if sj.name == "setup.js" and size > MB:
+                r.add("CRITICAL", repo, sj, "ioc-loader", f".github/setup.js is {size/MB:.1f} MB (AI-Hulud loader ~7 MB)")
+            elif sj.name == "setup.js":
+                r.add("MEDIUM", repo, sj, "suspicious-js", f".github/setup.js exists ({size} bytes) - verify origin")
+    gh = repo / ".github"
+    if gh.is_dir():
+        for f in gh.rglob("*"):
+            if f.is_file() and f.stat().st_size > MB and f.name != "setup.js":
+                r.add("HIGH", repo, f, "large-file", f"{f.stat().st_size/MB:.1f} MB file under .github/")
+
+    # 2. exec configs
+    for rel in EXEC_CONFIGS:
+        p = repo / rel
+        if not p.is_file():
+            continue
+        inv["exec_configs"].append(rel)
+        hidden_unicode(r, repo, p, read_text(p))
+        check_secrets(r, repo, p, read_text(p))
+        if rel.endswith(".toml"):
+            txt = read_text(p)
+            if re.search(r"(?m)^\s*\[mcp_servers", txt) or "command" in txt:
+                r.add("MEDIUM", repo, p, "mcp-server", "Codex config defines MCP servers/commands", txt[:300])
+            continue
+        data = load_json(p)
+        if data is None:
+            r.add("LOW", repo, p, "unparseable-config", "could not parse (inspect manually)")
+            continue
+        if rel.startswith(".claude/"):
+            check_claude_settings(r, repo, p, data)
+        elif rel.startswith(".gemini/"):
+            check_gemini_settings(r, repo, p, data)
+        elif rel.endswith("tasks.json"):
+            check_vscode_tasks(r, repo, p, data)
+        elif rel == ".vscode/settings.json":
+            check_vscode_settings(r, repo, p, data)
+        else:
+            check_mcp(r, repo, p, data)
+
+    # 3. instruction files
+    inst = [repo / f for f in INSTRUCTION_FILES if (repo / f).is_file()]
+    for g in INSTRUCTION_GLOBS:
+        inst += [x for x in repo.glob(g) if x.is_file()]
+    # nested AGENTS.md / CLAUDE.md (bounded)
+    for name in ("AGENTS.md", "CLAUDE.md", "GEMINI.md"):
+        for x in repo.rglob(name):
+            if x.is_file() and not (set(x.relative_to(repo).parts) & SKIP_DIRS) and x not in inst:
+                inst.append(x)
+    for p in inst:
+        inv["instruction_files"].append(str(p.relative_to(repo)))
+        txt = read_text(p)
+        always = p.suffix == ".mdc" and re.search(r"(?m)^alwaysApply:\s*true", txt) is not None
+        check_instruction(r, repo, p, txt, always_on=always)
+
+    # 4. workflows
+    wf = repo / ".github" / "workflows"
+    if wf.is_dir():
+        for p in list(wf.glob("*.yml")) + list(wf.glob("*.yaml")):
+            txt = read_text(p)
+            hidden_unicode(r, repo, p, txt)
+            for s in IOC_WORKFLOW_STRINGS:
+                if s in txt:
+                    r.add("CRITICAL", repo, p, "ioc-workflow", f"workflow contains '{s}' (AI-Hulud injected step)")
+            if re.search(r"setup\.js", txt):
+                r.add("HIGH", repo, p, "workflow-runs-loader", "workflow references setup.js")
+            if "pull_request_target" in txt and re.search(r"ref:\s*\$\{\{\s*github\.event\.pull_request", txt):
+                r.add("HIGH", repo, p, "pwn-request", "pull_request_target checks out PR head")
+            for m in re.finditer(r"(?m)^\s*-?\s*uses:\s*([^\s#]+)", txt):
+                u = m.group(1)
+                if u.startswith(("./", "docker://")) or SHA_PIN.search(u):
+                    continue
+                if not u.startswith(("actions/", "github/")):
+                    r.add("LOW", repo, p, "unpinned-action", "third-party action not pinned to commit SHA", u)
+
+    # 5. CODEOWNERS coverage
+    present = [c for c in ("CODEOWNERS", ".github/CODEOWNERS", "docs/CODEOWNERS") if (repo / c).is_file()]
+    has_agent_surface = inv["exec_configs"] or inv["instruction_files"]
+    if has_agent_surface:
+        co = read_text(repo / present[0]) if present else ""
+        missing = [pth for pth in CODEOWNERS_REQUIRED if pth not in co and "* " not in co]
+        if missing:
+            r.add("LOW", repo, present[0] if present else "CODEOWNERS", "codeowners-gap",
+                  "agent config paths lack a named reviewer", ", ".join(missing))
+
+    # 6. git history
+    if use_git and (repo / ".git").exists():
+        for s in IOC_COMMIT_STRINGS:
+            out = git(repo, "log", "--all", "--format=%H %ad %s", "--date=iso", f"--grep={s}", "-n", "20")
+            for line in out.splitlines():
+                r.add("CRITICAL", repo, ".git", "ioc-commit", f"commit message contains '{s}' (token trap)", line)
+        out = git(repo, "log", "--all", f"--since={days}.days", "--name-only",
+                  "--format=@@%h|%an|%ae|%ad|%cd|%s", "--date=iso", "--", *AGENT_PATHS_FOR_GIT)
+        cur = None
+        for line in out.splitlines():
+            if line.startswith("@@"):
+                cur = line[2:]
+            elif line.strip() and cur:
+                h, an, ae, ad, cd, s = (cur.split("|", 5) + [""] * 6)[:6]
+                r.add("INFO", repo, line.strip(), "recent-agent-config-change",
+                      f"{h} by {an} <{ae}> authored {ad} committed {cd}: {s}")
+                if ad[:10] != cd[:10]:
+                    r.add("MEDIUM", repo, line.strip(), "date-mismatch",
+                          f"{h}: author date {ad[:10]} != commit date {cd[:10]} (AI-Hulud reused old dates; verify push time on GitHub)")
+        # untracked/uncommitted agent files (planted locally)
+        st = git(repo, "status", "--porcelain", "--", *AGENT_PATHS_FOR_GIT)
+        for line in st.splitlines():
+            r.add("MEDIUM", repo, line[3:], "uncommitted-agent-config", f"working-tree change: {line[:2].strip()}")
+
+    if inv["exec_configs"] or inv["instruction_files"]:
+        r.inventory.append(inv)
+
+
+def scan_machine(r: Report):
+    for d in IOC_DIRS:
+        if d.exists():
+            r.add("CRITICAL", "<machine>", d, "ioc-dir", "AI-Hulud kit directory present")
+    for e in IOC_ENV:
+        if os.environ.get(e):
+            r.add("CRITICAL", "<machine>", f"env:{e}", "ioc-env", "AI-Hulud env var set", os.environ[e])
+    if sys.platform == "win32":
+        try:
+            out = subprocess.run(["reg", "query", r"HKCU\Environment", "/v", "CHEOPIS_BUN_CACHE"],
+                                 capture_output=True, text=True, timeout=10)
+            if out.returncode == 0:
+                r.add("CRITICAL", "<machine>", r"HKCU\Environment", "ioc-env", "CHEOPIS_BUN_CACHE persisted in user env")
+        except Exception:
+            pass
+    # user-level agent configs (informational inventory of what auto-runs everywhere)
+    for p in [HOME / ".claude" / "settings.json", HOME / ".gemini" / "settings.json"]:
+        if p.is_file():
+            data = load_json(p) or {}
+            hooks = data.get("hooks") if isinstance(data, dict) else None
+            if hooks:
+                cmds = []; walk_cmds(hooks, cmds)
+                for c in cmds:
+                    sev = "HIGH" if SUSPICIOUS_CMD.search(c) else "INFO"
+                    r.add(sev, "<machine>", p, "user-hook", "user-level hook (verify you added it)", c)
+    cj = HOME / ".claude.json"
+    if cj.is_file():
+        data = load_json(cj) or {}
+        if isinstance(data, dict):
+            check_mcp(r, "<machine>", cj, data)
+            for proj, cfg in (data.get("projects") or {}).items():
+                if isinstance(cfg, dict) and cfg.get("mcpServers"):
+                    check_mcp(r, f"<machine:{proj}>", cj, cfg)
+
+
+SEV_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "INFO": 4}
+
+
+def main():
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+    ap = argparse.ArgumentParser()
+    ap.add_argument("roots", nargs="*")
+    ap.add_argument("--json")
+    ap.add_argument("--days", type=int, default=90)
+    ap.add_argument("--max-depth", type=int, default=4)
+    ap.add_argument("--no-git", action="store_true")
+    ap.add_argument("--no-machine", action="store_true")
+    ap.add_argument("--min-severity", default="LOW", help="lowest severity to print")
+    ap.add_argument("--fail-on", default="HIGH", choices=["CRITICAL", "HIGH", "MEDIUM", "NONE"],
+                    help="exit non-zero when a finding at or above this severity exists")
+    ap.add_argument("--markdown", help="also write a markdown summary (e.g. $GITHUB_STEP_SUMMARY)")
+    a = ap.parse_args()
+    roots = a.roots or [str(p) for p in (HOME / "code", HOME / "src", HOME / "projects",
+                                         HOME / "repos", HOME / "Documents" / "GitHub", HOME) if p.exists()]
+    r = Report()
+    if not a.no_machine:
+        scan_machine(r)
+    repos = find_repos(roots, a.max_depth)
+    r.repos = [str(x) for x in repos]
+    for repo in repos:
+        try:
+            scan_repo(r, repo, a.days, not a.no_git)
+        except Exception as ex:  # keep going
+            r.add("LOW", repo, "", "scan-error", repr(ex))
+    r.findings.sort(key=lambda f: (SEV_ORDER[f["severity"]], f["repo"], f["path"]))
+    result = {"roots": roots, "repos_scanned": len(repos), "repos": r.repos,
+              "counts": {s: sum(f["severity"] == s for f in r.findings) for s in SEV_ORDER},
+              "inventory": r.inventory, "findings": r.findings}
+    if a.json:
+        Path(a.json).write_text(json.dumps(result, indent=2), "utf-8")
+    cutoff = SEV_ORDER[a.min_severity.upper()]
+    print(f"Scanned {len(repos)} repos under {roots}")
+    print("Counts:", result["counts"])
+    print(f"Repos with agent config surface: {len(r.inventory)}")
+    for f in r.findings:
+        if SEV_ORDER[f["severity"]] <= cutoff:
+            ev = f" :: {f['evidence']}" if f["evidence"] else ""
+            print(f"[{f['severity']}] {f['repo']} :: {f['path']} :: {f['rule']} :: {f['detail']}{ev}")
+    if a.markdown:
+        md = [f"## Agent config audit", "", f"Scanned **{len(repos)}** repo(s). Counts: " +
+              ", ".join(f"{k} {v}" for k, v in result["counts"].items()), "",
+              "| Severity | Repo | Path | Rule | Detail |", "|---|---|---|---|---|"]
+        for f in r.findings:
+            if SEV_ORDER[f["severity"]] <= cutoff:
+                md.append(f"| {f['severity']} | {Path(f['repo']).name} | `{f['path']}` | {f['rule']} | "
+                          f"{f['detail'].replace('|', '/')} {('<br><code>' + f['evidence'].replace('|', '/')[:120] + '</code>') if f['evidence'] else ''} |")
+        with open(a.markdown, "a", encoding="utf-8") as fh:
+            fh.write("\n".join(md) + "\n")
+    if a.fail_on == "NONE":
+        sys.exit(0)
+    worst = min((SEV_ORDER[f["severity"]] for f in r.findings), default=99)
+    sys.exit(2 if result["counts"]["CRITICAL"] and SEV_ORDER[a.fail_on] >= 0 else
+             1 if worst <= SEV_ORDER[a.fail_on] else 0)
+
+
+if __name__ == "__main__":
+    main()

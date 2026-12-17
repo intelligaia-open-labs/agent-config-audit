@@ -1,0 +1,7 @@
+{
+  "//": "\"Gate it\" for VS Code user settings: no folder-open tasks, keep workspace trust on.",
+  "task.allowAutomaticTasks": "off",
+  "security.workspace.trust.enabled": true,
+  "security.workspace.trust.untrustedFiles": "prompt",
+  "chat.tools.autoApprove": false
+}
