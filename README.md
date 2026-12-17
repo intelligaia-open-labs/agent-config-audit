@@ -148,6 +148,7 @@ The recording is real output against a demo workspace: a repo seeded with an AI-
 | HIGH | `plaintext-secret` | tokens or keys in agent-readable configs (**redacted** in every output) |
 | HIGH | `mcp-auto-enable`, `permission-weakening`, `exec-helper` | `enableAllProjectMcpServers`, `defaultMode: bypassPermissions`, allow-all shell, `apiKeyHelper` |
 | HIGH | `pwn-request` | `pull_request_target` that checks out the PR head |
+| HIGH | `unparseable-config` | an agent settings file the scanner couldn't read, so it wasn't checked |
 | MEDIUM | `mcp-server`, `date-mismatch`, `uncommitted-agent-config`, `env-override` | repo-defined MCP servers; **author date ≠ commit date** on agent config (AI-Hulud reused old dates); locally planted files |
 | LOW / INFO | `unpinned-action`, `codeowners-gap`, `recent-agent-config-change` | the "Own it" and "Pin it" gaps, plus a 90-day change log of agent paths with author/committer |
 
