@@ -1,0 +1,9 @@
+{
+  "name": "agent-config-audit",
+  "version": "1.2.0",
+  "description": "Subagent + skill that audits repos for AI-coding-agent config attacks (AI-Hulud style) across Claude Code, Codex, Gemini, Cursor, Copilot, Windsurf/Devin, Cline, Kiro, Junie, Zed, opencode, Amp and more.",
+  "author": { "name": "Intelligaia Open Labs" },
+  "license": "MIT",
+  "repository": "https://github.com/intelligaia-open-labs/agent-config-audit",
+  "keywords": ["security", "ai-hulud", "supply-chain", "mcp", "hooks", "agents"]
+}

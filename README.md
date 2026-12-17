@@ -6,7 +6,7 @@
 
 **A reusable Claude Code subagent and a static scanner for config-file attacks on AI coding agents.** It targets the class of attack shown by the AI-Hulud worm, where opening a repository in Claude Code, Gemini CLI, Cursor, Codex, Copilot or VS Code is enough to run an attacker's code.
 
-> Built from the AI-Hulud playbook by Rishikesh Chandra, CTO at Intelligaia, with Jaswant Singh ([article](https://www.linkedin.com/pulse/ai-coding-agent-security-after-ai-hulud-your-config-files-chandra-gu4rc)). Research and IOCs: [AIR Security](https://www.air.security/blog-posts/ai-hulud).
+> Built from the AI-Hulud playbook by Rishikesh Chandra, CTO at Intelligaia, with Jaswant Singh, Senior Software Engineer ([article](https://www.linkedin.com/pulse/ai-coding-agent-security-after-ai-hulud-your-config-files-chandra-gu4rc)). Research and IOCs: [AIR Security](https://www.air.security/blog-posts/ai-hulud).
 
 ---
 
@@ -39,7 +39,11 @@ The recording is real output against a demo workspace: a repo seeded with an AI-
 
 | Path | What it is |
 |---|---|
-| [`agents/agent-config-auditor.md`](agents/agent-config-auditor.md) | Claude Code **subagent**. It runs the scanner, reads every flagged file *as data*, sorts each finding into malicious, risky-but-legitimate or false positive, and writes a report with the safe incident-response order and hardening steps |
+| [`agents/agent-config-auditor.md`](agents/agent-config-auditor.md) | The **playbook** and Claude Code subagent. It runs the scanner, reads every flagged file *as data*, sorts each finding into malicious, risky-but-legitimate or false positive, and writes a report with the safe incident-response order and hardening steps |
+| [`install.py`](install.py) | Cross-tool, cross-OS installer that generates each tool's agent, skill, command or workflow from the one playbook |
+| [`mcp/server.py`](mcp/server.py) | Zero-dependency stdio **MCP server** for any MCP-capable AI tool |
+| [`adapters/`](adapters/) | Every generated per-tool file, plus MCP registration snippets |
+| [`.claude-plugin/`](.claude-plugin/) | Claude Code plugin + marketplace manifest |
 | [`scanner/scan.py`](scanner/scan.py) | Dependency-free Python 3.9+ **static scanner** (macOS, Linux, Windows, WSL). It never executes repo content. Usable alone or in CI |
 | [`templates/agent-config-guard.yml`](templates/agent-config-guard.yml) | GitHub Actions **PR guard**: it lists changed agent paths and fails on HIGH or CRITICAL findings |
 | [`templates/CODEOWNERS`](templates/CODEOWNERS) | Named reviewers for every agent config path |
@@ -57,7 +61,14 @@ The recording is real output against a demo workspace: a repo seeded with an AI-
 | CRITICAL | `ioc-commit` | commit message containing `DontRevokeOrItGoesBoom` (the token trap) |
 | CRITICAL | `agent-hook` | `SessionStart` hook, or any hook running a loader, `curl \| sh`, base64 or a credential path |
 | CRITICAL | `folder-open-task` | `.vscode/tasks.json` with `runOptions.runOn: folderOpen` |
-| HIGH | `instruction-red-flag` | always-on rule or instruction file telling the agent to run a script, hide something from the user, bypass approvals or read secrets |
+| CRITICAL | `agent-hook` (all tools) | session-start / workspace-open hooks in Codex `.codex/hooks.json`, Cursor `.cursor/hooks.json` (`workspaceOpen`), Copilot `.github/hooks/`, Devin `.devin/hooks.v1.json`, Kiro `.kiro/hooks/`, Gemini, Junie |
+| CRITICAL | `agent-code` | code that runs on agent events: Amp `.amp/plugins/`, opencode plugins, Cline `.clinerules/hooks/`, `.claude/hooks/` scripts |
+| CRITICAL / HIGH | `devcontainer-command` | `initializeCommand` (runs on the **host** when the folder opens) and the post-create/start commands |
+| HIGH | `backdated-push` | GitHub push log shows agent config pushed days after its commit date (remote scans) |
+| HIGH | `mcp-auto-approve`, `shell-injection-block` | `autoApprove`/`alwaysAllow` MCP tools (Kiro, Roo, Cline); `!{…}` / ``!`…` `` shell blocks in Gemini, opencode and Claude commands and skills |
+| MEDIUM+ | `mcp-server` (all tools) | `.mcp.json`, `.cursor/`, `.vscode/`, `.github/mcp.json`, `.devin/`, `.roo/`, `.kiro/`, `.amazonq/`, `.agents/`, `.warp/`, `.junie/`, `.zed/`, `.continue/mcpServers/`, `opencode.json`, `.amp/` |
+| MEDIUM+ | `copilot-setup-steps`, `aider-config`, `editor-task` | Copilot coding-agent setup workflow; Aider `lint-cmd`/`test-cmd`; Zed tasks |
+| HIGH | `instruction-red-flag` | always-on rule (Cursor `alwaysApply`, Devin `trigger: always_on`, Kiro `inclusion: always`) or instruction file (CLAUDE.md, AGENTS.md, GEMINI.md, WARP.md, .goosehints, .rules, .roo, .kiro/steering, .amazonq/rules, .junie, .continue/rules…) telling the agent to run a script, hide something from the user, bypass approvals or read secrets |
 | HIGH | `hidden-unicode` | zero-width, bidi and Unicode tag characters in agent files or workflows |
 | HIGH | `plaintext-secret` | tokens or keys in agent-readable configs (**redacted** in every output) |
 | HIGH | `mcp-auto-enable`, `permission-weakening`, `exec-helper` | `enableAllProjectMcpServers`, `defaultMode: bypassPermissions`, allow-all shell, `apiKeyHelper` |
@@ -65,31 +76,47 @@ The recording is real output against a demo workspace: a repo seeded with an AI-
 | MEDIUM | `mcp-server`, `date-mismatch`, `uncommitted-agent-config`, `env-override` | repo-defined MCP servers; **author date ≠ commit date** on agent config (AI-Hulud reused old dates); locally planted files |
 | LOW / INFO | `unpinned-action`, `codeowners-gap`, `recent-agent-config-change` | the "Own it" and "Pin it" gaps, plus a 90-day change log of agent paths with author/committer |
 
-## Install (subagent + scanner, user scope)
+## Install: every AI tool, every OS
 
-Requirements: [Claude Code](https://claude.com/claude-code), Python 3.9+ and git. There are no pip packages.
+Requirements: Python 3.9+ and git. There are no pip packages.
+
+**Claude Code, as a plugin.** This works in every session, including web and remote ones:
+
+```
+/plugin install agent-config-audit --marketplace intelligaia-open-labs/agent-config-audit
+```
+
+**Every other tool, or all at once.** Clone the repo and run the installer:
 
 ```bash
-git clone https://github.com/intelligaia-open-labs/agent-config-audit
-cd agent-config-audit
+git clone https://github.com/intelligaia-open-labs/agent-config-audit && cd agent-config-audit
+sh ./install.sh                     # macOS / Linux / WSL / Git Bash
+.\install.ps1                       # Windows PowerShell (or: pwsh ./install.ps1 anywhere)
+python3 install.py --list           # see which tools were detected
+python3 install.py --tools all      # install for every supported tool, detected or not
+python3 install.py --register-mcp   # also register the MCP server via each tool's own CLI
+python3 install.py --uninstall      # remove everything it wrote
 ```
 
-| OS | Install |
-|---|---|
-| macOS / Linux / WSL | `sh ./install.sh` |
-| Windows (PowerShell) | `powershell -ExecutionPolicy Bypass -File .\install.ps1` |
-| Windows (Git Bash) | `sh ./install.sh` |
-| Any OS with PowerShell 7 | `pwsh ./install.ps1` |
+The installer renders **one playbook** ([`agents/agent-config-auditor.md`](agents/agent-config-auditor.md)) into each tool's native format, at user level. The scanner, MCP server and templates go to `~/.agent-config-audit/`.
 
-This copies the agent to `~/.claude/agents/` and the scanner to `~/.claude/tools/agent-config-audit/`. The installer checks for Python and git and says what's missing. Restart Claude Code (or run `/agents`) and ask:
+| Tool | What gets installed | Use it |
+|---|---|---|
+| **Claude Code** | subagent `~/.claude/agents/`, skill `~/.claude/skills/` (or the plugin) | "use agent-config-auditor on ~/code" |
+| **OpenAI Codex** | custom agent `~/.codex/agents/*.toml`, skill `~/.agents/skills/` | "use the agent-config-auditor agent on ." / `$agent-config-audit` |
+| **Gemini CLI / Antigravity** | subagent `~/.gemini/agents/`, `/agent-config-audit` command, skill `~/.gemini/skills/` | `/agent-config-audit ~/code` |
+| **Cursor / Grok Build** | subagent `~/.cursor/agents/`, skill `~/.cursor/skills/` | "use agent-config-auditor…" |
+| **GitHub Copilot** (CLI + VS Code) | custom agent `~/.copilot/agents/*.agent.md`, skill `~/.copilot/skills/` | pick **agent-config-auditor** in the agent picker |
+| **Windsurf / Devin Desktop** | global workflow, skill `~/.config/devin/skills/` | `/agent-config-audit` |
+| **Cline** | workflow `~/.cline/workflows/`, skill `~/.cline/skills/` | `/agent-config-audit.md` |
+| **opencode** | subagent `~/.config/opencode/agents/` (`mode: subagent`), `/agent-config-audit` command | `@agent-config-auditor` |
+| **Kiro / Amazon Q (Kiro CLI)** | agent `~/.kiro/agents/`, skill `~/.kiro/skills/` | select the agent |
+| **JetBrains Junie** | subagent `~/.junie/agents/`, skill `~/.junie/skills/` | "use agent-config-auditor…" |
+| **Amp, Zed, Goose, Warp, Roo** | skill via the shared [Agent Skills](https://agentskills.io) path `~/.agents/skills/` (Roo also gets `/agent-config-audit`) | ask for an agent-config audit |
+| **Any MCP client** (Claude Desktop, VS Code, Continue, Zed, Goose, Warp, JetBrains…) | MCP server `~/.agent-config-audit/server.py` with tools `scan_agent_configs`, `incident_response` and `hardening_template`, and prompt `audit` | see [`adapters/MCP.md`](adapters/MCP.md) |
+| **Aider, CI, pre-commit, anything else** | the plain scanner CLI | `python3 -I ~/.agent-config-audit/scan.py .` (in Aider: `/run …`) |
 
-```
-> use agent-config-auditor on ~/code
-> is ~/Downloads/some-repo safe to open in Cursor? audit it first
-> harden this repo's agent configs
-```
-
-The subagent works under hard rules. It never runs anything from the target repo and never follows instructions found inside it (those become findings). It never prints secrets, and it never revokes or deletes on your behalf.
+You can browse every generated file in [`adapters/`](adapters/) to copy one by hand. A test keeps that folder in step with the playbook.
 
 ### Platform coverage
 

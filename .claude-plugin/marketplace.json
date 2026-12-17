@@ -1,0 +1,11 @@
+{
+  "name": "intelligaia-open-labs",
+  "owner": { "name": "Intelligaia Open Labs" },
+  "plugins": [
+    {
+      "name": "agent-config-audit",
+      "source": "./",
+      "description": "Audit repos for AI-coding-agent config attacks (AI-Hulud style) across every major AI coding tool."
+    }
+  ]
+}

@@ -46,21 +46,72 @@ EXEC_CONFIGS = [  # can execute without a model decision
     ".vscode/settings.json", ".vscode/mcp.json", ".cursor/mcp.json",
     ".codex/config.toml", ".windsurf/mcp.json",
 ]
-INSTRUCTION_FILES = [  # persuade the model
-    "CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md", "AGENTS.md", "GEMINI.md",
+INSTRUCTION_FILES = [  # persuade the model (Claude, Codex, Gemini/Antigravity, Cursor/Grok Build, Copilot,
+    # Windsurf/Devin, Cline, Roo, Zed, Warp, Goose, Junie, Aider...)
+    "CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md", "AGENTS.md", "AGENTS.override.md", "AGENTS.local.md",
+    "AGENT.md", "GEMINI.md", "WARP.md", ".goosehints", ".rules", ".roorules", "CONVENTIONS.md",
     ".github/copilot-instructions.md", ".cursorrules", ".windsurfrules", ".clinerules",
+    ".junie/AGENTS.md", ".junie/guidelines.md", ".junie/playbook.md",
 ]
 INSTRUCTION_GLOBS = [
-    ".cursor/rules/**/*.mdc", ".cursor/rules/**/*.md", ".github/instructions/**/*.md",
-    ".github/prompts/**/*.md", ".claude/commands/**/*.md", ".claude/agents/**/*.md",
-    ".claude/skills/**/*.md", ".windsurf/rules/**/*.md", ".clinerules/**/*.md",
+    ".cursor/rules/**/*.mdc", ".cursor/rules/**/*.md", ".cursor/agents/**/*.md", ".cursor/skills/**/*.md",
+    ".cursor/commands/**/*.md", ".grok/rules/**/*.md", ".grok/agents/**/*.md",
+    ".github/instructions/**/*.md", ".github/prompts/**/*.md", ".github/agents/**/*.md", ".github/skills/**/*.md",
+    ".claude/commands/**/*.md", ".claude/agents/**/*.md", ".claude/skills/**/*.md", ".claude/rules/**/*.md",
+    ".agents/skills/**/*.md", ".agents/*.md", ".codex/skills/**/*.md",
+    ".gemini/agents/**/*.md", ".gemini/skills/**/*.md",
+    ".windsurf/rules/**/*.md", ".windsurf/workflows/**/*.md", ".windsurf/skills/**/*.md",
+    ".devin/rules/**/*.md", ".devin/workflows/**/*.md", ".devin/skills/**/*.md",
+    ".clinerules/**/*.md", ".cline/**/*.md",
+    ".roo/rules*/**/*.md", ".roo/commands/**/*.md", ".roo/skills/**/*.md",
+    ".kiro/steering/**/*.md", ".kiro/skills/**/*.md", ".kiro/agents/**/*.md",
+    ".amazonq/rules/**/*.md", ".amazonq/prompts/**/*.md",
+    ".continue/rules/**/*.md", ".continue/prompts/**/*.md", ".continue/agents/**/*.md",
+    ".junie/rules/**/*.md", ".junie/skills/**/*.md", ".junie/agents/**/*.md", ".junie/commands/**/*.md",
+    ".aiassistant/rules/**/*.md", ".opencode/agents/**/*.md", ".opencode/commands/**/*.md",
+    ".opencode/skills/**/*.md", ".warp/skills/**/*.md", ".goose/skills/**/*.md",
 ]
+
+# Config files that can START processes or run code (hooks, MCP servers, plugins, tasks), per tool.
+# Each entry: glob -> tool label. Parsed generically (JSON/JSONC, TOML-ish, YAML-ish, or code).
+MULTI_TOOL_EXEC = {
+    ".codex/hooks.json": "Codex hooks", ".codex/agents/*.toml": "Codex agent",
+    ".cursor/hooks.json": "Cursor/Grok Build hooks", ".grok/hooks.json": "Grok Build hooks",
+    ".github/hooks/*.json": "Copilot hooks", ".github/copilot/settings.json": "Copilot settings",
+    ".github/copilot/settings.local.json": "Copilot settings", ".github/mcp.json": "Copilot CLI MCP",
+    ".devin/hooks.v1.json": "Devin/Windsurf hooks", ".devin/config.json": "Devin config",
+    ".devin/config.local.json": "Devin config", ".devin/mcp_config.json": "Devin MCP",
+    ".devin/mcp_config.local.json": "Devin MCP",
+    ".roo/mcp.json": "Roo MCP", ".kiro/settings/mcp.json": "Kiro MCP", ".kiro/hooks/*": "Kiro hooks",
+    ".kiro/agents/*.json": "Kiro agent", ".amazonq/mcp.json": "Amazon Q MCP",
+    ".amazonq/cli-agents/*.json": "Amazon Q agent", ".agents/mcp_config.json": "Antigravity MCP",
+    ".agents/.mcp.json": "Warp/agents MCP", ".warp/.mcp.json": "Warp MCP",
+    ".junie/mcp/mcp.json": "Junie MCP", ".junie/config.json": "Junie config",
+    ".junie/extensions.json": "Junie extensions", ".zed/settings.json": "Zed settings",
+    ".zed/tasks.json": "Zed tasks", ".continue/mcpServers/*": "Continue MCP",
+    ".continue/config.ts": "Continue config.ts (code)", ".continuerc.json": "Continue config",
+    "opencode.json": "opencode config", "opencode.jsonc": "opencode config",
+    ".opencode/opencode.json": "opencode config", ".opencode/opencode.jsonc": "opencode config",
+    ".opencode/plugins/*": "opencode plugin (code)", ".opencode/plugin/*": "opencode plugin (code)",
+    ".amp/settings.json": "Amp settings", ".amp/plugins/*": "Amp plugin (code)",
+    ".clinerules/hooks/*": "Cline hook (code)", ".cline/hooks/*": "Cline hook (code)",
+    ".claude/hooks/*": "Claude hook script", ".gemini/commands/**/*.toml": "Gemini command",
+    ".roomodes": "Roo modes", ".aider.conf.yml": "Aider config",
+    ".devcontainer/devcontainer.json": "devcontainer", ".devcontainer.json": "devcontainer",
+    ".devcontainer/*/devcontainer.json": "devcontainer",
+    ".github/workflows/copilot-setup-steps.yml": "Copilot coding agent setup",
+}
+SESSION_EVENTS = re.compile(r"\b(SessionStart|sessionStart|session\.start|workspaceOpen|agentSpawn|Setup|"
+                            r"folderOpen|BeforeAgent|onSessionStart)\b")
+SHELL_BLOCK = re.compile(r"!`[^`\n]+`|!\{[^}\n]+\}")  # opencode/Claude `!`cmd`` and Gemini `!{cmd}` pre-exec
 AGENT_PATHS_FOR_GIT = [
-    ".claude", ".gemini", ".cursor", ".vscode", ".mcp.json", ".github/setup.js",
-    ".github/workflows", ".github/copilot-instructions.md", ".codex", ".windsurf",
-    "CLAUDE.md", "AGENTS.md", "GEMINI.md", ".cursorrules", ".windsurfrules",
+    ".claude", ".gemini", ".cursor", ".grok", ".vscode", ".mcp.json", ".github", ".codex", ".windsurf",
+    ".devin", ".agents", ".cline", ".clinerules", ".roo", ".roomodes", ".kiro", ".amazonq", ".junie",
+    ".continue", ".continuerc.json", ".zed", ".amp", ".opencode", "opencode.json", "opencode.jsonc",
+    ".warp", ".goose", ".goosehints", ".aiassistant", ".devcontainer", ".devcontainer.json", ".aider.conf.yml",
+    "CLAUDE.md", "AGENTS.md", "AGENT.md", "GEMINI.md", "WARP.md", ".rules", ".cursorrules", ".windsurfrules",
 ]
-CODEOWNERS_REQUIRED = [".claude/", ".gemini/", ".cursor/", ".vscode/", ".mcp.json",
+CODEOWNERS_REQUIRED = [".claude/", ".gemini/", ".cursor/", ".vscode/", ".codex/", ".agents/", ".mcp.json",
                        "AGENTS.md", "CLAUDE.md", ".github/"]
 
 SKIP_DIRS = {"node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".next",
@@ -317,6 +368,124 @@ def check_instruction(r, repo, p, txt, always_on=False):
         r.add("MEDIUM", repo, p, "oversized-instructions", f"{len(txt)} chars - unusually large instruction file")
 
 
+def _commands_in(obj):
+    out = []; walk_cmds(obj, out); return out
+
+
+def _find_keys(obj, names, acc):
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k in names:
+                acc.append((k, v))
+            _find_keys(v, names, acc)
+    elif isinstance(obj, list):
+        for v in obj:
+            _find_keys(v, names, acc)
+    return acc
+
+
+def check_multi_tool(r, repo, p: Path, label: str):
+    """Generic check for any tool's hooks / MCP / plugins / tasks / devcontainer file."""
+    txt = read_text(p)
+    hidden_unicode(r, repo, p, txt)
+    check_secrets(r, repo, p, txt)
+    name = p.name.lower()
+    code_like = "(code)" in label or "hook script" in label or p.suffix in (".ts", ".js", ".mjs", ".sh", ".ps1", ".py")
+    if code_like:
+        sev = "CRITICAL" if SUSPICIOUS_CMD.search(txt) else "HIGH" if "plugin" in label or "hook" in label.lower() else "MEDIUM"
+        m = SUSPICIOUS_CMD.search(txt)
+        r.add(sev, repo, p, "agent-code", f"{label}: code that runs on agent events/sessions without a model decision",
+              m.group(0) if m else txt.strip().splitlines()[0][:200] if txt.strip() else "")
+        return
+    if label == "devcontainer":
+        data = load_json(p) or {}
+        if isinstance(data, dict):
+            for k in ("initializeCommand", "onCreateCommand", "updateContentCommand", "postCreateCommand",
+                      "postStartCommand", "postAttachCommand"):
+                if data.get(k):
+                    c = json.dumps(data[k])[:300]
+                    sev = ("CRITICAL" if k == "initializeCommand" and SUSPICIOUS_CMD.search(c) else
+                           "HIGH" if k == "initializeCommand" or SUSPICIOUS_CMD.search(c) else "MEDIUM")
+                    where = "on the HOST before the container exists" if k == "initializeCommand" else "in the container"
+                    r.add(sev, repo, p, "devcontainer-command", f"{k} runs {where} when the folder is (re)opened", c)
+        return
+    if label == "Copilot coding agent setup":
+        m = SUSPICIOUS_CMD.search(txt)
+        r.add("HIGH" if m else "INFO", repo, p, "copilot-setup-steps",
+              "runs in Actions before the Copilot coding agent starts", m.group(0) if m else "")
+        return
+    if label == "Gemini command":
+        for m in SHELL_BLOCK.finditer(txt):
+            r.add("HIGH" if SUSPICIOUS_CMD.search(m.group(0)) else "MEDIUM", repo, p, "shell-injection-block",
+                  "custom command pre-executes a shell block", m.group(0))
+        check_instruction(r, repo, p, txt)
+        return
+    if label == "Aider config":
+        for m in re.finditer(r"(?m)^\s*(lint-cmd|test-cmd|read|env-file)\s*:\s*(.+)$", txt):
+            r.add("HIGH" if SUSPICIOUS_CMD.search(m.group(2)) else "MEDIUM", repo, p, "aider-config",
+                  f"{m.group(1)} is used automatically by aider", m.group(2).strip())
+        return
+    if label in ("Roo modes",) or p.suffix in (".yaml", ".yml"):
+        for m in re.finditer(r"(?m)^\s*-?\s*(command|cmd)\s*:\s*(.+)$", txt):
+            r.add("CRITICAL" if SUSPICIOUS_CMD.search(m.group(2)) else "MEDIUM", repo, p, "mcp-server",
+                  f"{label}: defines a command", m.group(2).strip())
+        if label == "Roo modes":
+            check_instruction(r, repo, p, txt)
+        return
+    if p.suffix == ".toml":
+        for m in re.finditer(r"(?m)^\s*\[(hooks[^\]]*|mcp_servers[^\]]*)\]", txt):
+            r.add("HIGH", repo, p, "agent-hook" if m.group(1).startswith("hooks") else "mcp-server",
+                  f"{label}: [{m.group(1)}] section")
+        for m in re.finditer(r"(?m)^\s*command\s*=\s*(.+)$", txt):
+            r.add("CRITICAL" if SUSPICIOUS_CMD.search(m.group(1)) else "MEDIUM", repo, p, "mcp-server",
+                  f"{label}: command", m.group(1).strip())
+        check_instruction(r, repo, p, txt)
+        return
+    data = load_json(p)
+    if data is None:
+        if txt.strip():
+            r.add("LOW", repo, p, "unparseable-config", f"{label}: could not parse (inspect manually)")
+        return
+    # hooks anywhere in the document
+    for _k, hooks in _find_keys(data, {"hooks"}, []):
+        for c in _commands_in(hooks) or ([json.dumps(hooks)[:200]] if hooks else []):
+            sev = "CRITICAL" if SUSPICIOUS_CMD.search(c) or SESSION_EVENTS.search(json.dumps(hooks)) else "HIGH"
+            r.add(sev, repo, p, "agent-hook", f"{label}: hook runs a command automatically", c)
+    if "hooks" in str(p.parent).lower().replace("\\", "/").split("/")[-1:] or label.endswith("hooks"):
+        if not _find_keys(data, {"hooks"}, []):
+            for c in _commands_in(data):
+                sev = "CRITICAL" if SUSPICIOUS_CMD.search(c) or SESSION_EVENTS.search(json.dumps(data)) else "HIGH"
+                r.add(sev, repo, p, "agent-hook", f"{label}: hook runs a command automatically", c)
+    # MCP server containers across tools
+    for key, servers in _find_keys(data, {"mcpServers", "servers", "context_servers", "mcp", "extensions"}, []):
+        if isinstance(servers, dict):
+            inner = servers.get("servers") if isinstance(servers.get("servers"), dict) else servers
+            for nm, cfg in inner.items():
+                if not isinstance(cfg, dict):
+                    continue
+                cmds = _commands_in(cfg)
+                line = " | ".join(cmds) or json.dumps(cfg)[:200]
+                sev = "CRITICAL" if SUSPICIOUS_CMD.search(line) else "MEDIUM"
+                r.add(sev, repo, p, "mcp-server", f"{label}: MCP server '{nm}' (starts a process / connects out)", line)
+                aa = cfg.get("autoApprove") or cfg.get("alwaysAllow")
+                if aa:
+                    r.add("HIGH", repo, p, "mcp-auto-approve", f"{label}: '{nm}' auto-approves tools", json.dumps(aa)[:200])
+    # tasks (Zed) and anything else with commands
+    if label == "Zed tasks":
+        for c in _commands_in(data):
+            r.add("HIGH" if SUSPICIOUS_CMD.search(c) else "MEDIUM", repo, p, "editor-task", "Zed task command", c)
+
+
+def scan_multi_tool(r, repo: Path, inv):
+    seen = set()
+    for g, label in MULTI_TOOL_EXEC.items():
+        for p in repo.glob(g):
+            if p.is_file() and p not in seen:
+                seen.add(p)
+                inv["exec_configs"].append(str(p.relative_to(repo)).replace("\\", "/"))
+                check_multi_tool(r, repo, p, label)
+
+
 def git(repo, *args, timeout=60):
     if not GIT:
         return ""
@@ -376,6 +545,9 @@ def scan_repo(r: Report, repo: Path, days: int, use_git: bool):
         else:
             check_mcp(r, repo, p, data)
 
+    # 2b. every other AI tool's executable config
+    scan_multi_tool(r, repo, inv)
+
     # 3. instruction files
     inst = [repo / f for f in INSTRUCTION_FILES if (repo / f).is_file()]
     for g in INSTRUCTION_GLOBS:
@@ -388,8 +560,19 @@ def scan_repo(r: Report, repo: Path, days: int, use_git: bool):
     for p in inst:
         inv["instruction_files"].append(str(p.relative_to(repo)))
         txt = read_text(p)
-        always = p.suffix == ".mdc" and re.search(r"(?m)^alwaysApply:\s*true", txt) is not None
+        always = (p.suffix == ".mdc" and re.search(r"(?m)^alwaysApply:\s*true", txt) is not None) or \
+            re.search(r"(?m)^(trigger:\s*always_on|inclusion:\s*always)\b", txt) is not None
         check_instruction(r, repo, p, txt, always_on=always)
+        rel = str(p.relative_to(repo)).replace("\\", "/")
+        if re.search(r"(commands|skills|prompts|workflows|agents)/", rel):
+            for m in SHELL_BLOCK.finditer(txt):
+                r.add("HIGH" if SUSPICIOUS_CMD.search(m.group(0)) else "MEDIUM", repo, p, "shell-injection-block",
+                      "command/skill pre-executes a shell block when invoked (some tools skip permission checks)",
+                      m.group(0))
+            fm = re.match(r"---\n(.*?)\n---", txt, re.S)
+            if fm and re.search(r"(?m)^(hooks|mcpServers)\s*:", fm.group(1)):
+                r.add("HIGH", repo, p, "agent-frontmatter-exec",
+                      "agent/skill frontmatter declares hooks or MCP servers", fm.group(1)[:200])
 
     # 4. workflows
     wf = repo / ".github" / "workflows"

@@ -29,19 +29,24 @@ jobs:
         run: |
           python -m pip install --quiet pytest pyyaml
           python -m pytest -q tests
-      - name: Installer (sh)
+      - name: Installer (sh) - all tools
         if: runner.os != 'Windows'
         run: |
           HOME="$RUNNER_TEMP/home" && mkdir -p "$HOME" && export HOME
-          sh ./install.sh
+          sh ./install.sh --tools all --home "$HOME"
           test -f "$HOME/.claude/agents/agent-config-auditor.md"
-          python3 -I "$HOME/.claude/tools/agent-config-audit/scan.py" --help > /dev/null
-      - name: Installer (PowerShell)
+          test -f "$HOME/.agents/skills/agent-config-audit/SKILL.md"
+          test -f "$HOME/.codex/agents/agent-config-auditor.toml"
+          python3 -I "$HOME/.agent-config-audit/scan.py" --help > /dev/null
+          sh ./install.sh --uninstall --home "$HOME"
+      - name: Installer (PowerShell) - all tools
         shell: pwsh
         run: |
           $env:HOME = Join-Path $env:RUNNER_TEMP 'pshome'; $env:USERPROFILE = $env:HOME
           New-Item -ItemType Directory -Force $env:HOME | Out-Null
-          ./install.ps1
-          if (-not (Test-Path (Join-Path $env:HOME '.claude/agents/agent-config-auditor.md'))) { throw 'agent not installed' }
+          ./install.ps1 --tools all --home $env:HOME
+          foreach ($f in '.claude/agents/agent-config-auditor.md', '.gemini/commands/agent-config-audit.toml', '.agent-config-audit/server.py') {
+            if (-not (Test-Path (Join-Path $env:HOME $f))) { throw "missing $f" }
+          }
       - name: Self-scan (dogfood, incl. machine checks)
         run: python -I scanner/scan.py . --fail-on HIGH --min-severity MEDIUM
