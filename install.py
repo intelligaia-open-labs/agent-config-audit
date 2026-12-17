@@ -128,9 +128,9 @@ def py_cmd():
     return [sys.executable, "-I"]
 
 
-def mcp_instructions():
-    server = str(SHARE / "server.py")
-    exe = sys.executable
+def mcp_instructions(exe=None, server=None):
+    server = server or str(SHARE / "server.py")
+    exe = exe or sys.executable
     cli = {
         "claude": ["claude", "mcp", "add", "--scope", "user", SKILL, "--", exe, "-I", server],
         "codex": ["codex", "mcp", "add", SKILL, "--", exe, "-I", server],
@@ -211,14 +211,17 @@ def main():
                 f = out / t / rel
                 f.parent.mkdir(parents=True, exist_ok=True)
                 save(f, content)
-        cli, snippets, ys = mcp_instructions()
-        lines = ["# MCP registration (paths shown for the machine that ran --export; re-run install.py for yours)", ""]
+        cli, snippets, ys = mcp_instructions("python3", "~/.agent-config-audit/server.py")
+        lines = ["# MCP registration", "",
+                 "Use the absolute path to your Python 3.9+ and to `~/.agent-config-audit/server.py` (most tools don't "
+                 "expand `~`). `python3 install.py` prints these commands with your real paths filled in. On Windows use "
+                 "the full path to python.exe, not the `python3` Store alias.", ""]
         lines += ["```"] + [" ".join(c) for c in cli.values()] + ["```", ""]
         for k, v in snippets.items():
             lines += [f"**{k}**", "```json", json.dumps(v, indent=2), "```", ""]
         for k, v in ys.items():
             lines += [f"**{k}**", "```yaml", v, "```", ""]
-        save(out / "MCP.md", "\n".join(lines).replace(str(HOME), "~").replace(sys.executable, "python3"))
+        save(out / "MCP.md", "\n".join(lines))
         print(f"exported adapters to {out}")
         return
 

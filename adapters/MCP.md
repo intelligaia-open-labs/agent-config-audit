@@ -1,12 +1,14 @@
-# MCP registration (paths shown for the machine that ran --export; re-run install.py for yours)
+# MCP registration
+
+Use the absolute path to your Python 3.9+ and to `~/.agent-config-audit/server.py` (most tools don't expand `~`). `python3 install.py` prints these commands with your real paths filled in. On Windows use the full path to python.exe, not the `python3` Store alias.
 
 ```
-claude mcp add --scope user agent-config-audit -- python3 -I ~\.agent-config-audit\server.py
-codex mcp add agent-config-audit -- python3 -I ~\.agent-config-audit\server.py
-gemini mcp add -s user agent-config-audit python3 -I ~\.agent-config-audit\server.py
-copilot mcp add agent-config-audit -- python3 -I ~\.agent-config-audit\server.py
-amp mcp add agent-config-audit -- python3 -I ~\.agent-config-audit\server.py
-devin mcp add -s user agent-config-audit -- python3 -I ~\.agent-config-audit\server.py
+claude mcp add --scope user agent-config-audit -- python3 -I ~/.agent-config-audit/server.py
+codex mcp add agent-config-audit -- python3 -I ~/.agent-config-audit/server.py
+gemini mcp add -s user agent-config-audit python3 -I ~/.agent-config-audit/server.py
+copilot mcp add agent-config-audit -- python3 -I ~/.agent-config-audit/server.py
+amp mcp add agent-config-audit -- python3 -I ~/.agent-config-audit/server.py
+devin mcp add -s user agent-config-audit -- python3 -I ~/.agent-config-audit/server.py
 ```
 
 **Cursor / Grok Build  (~/.cursor/mcp.json)**
@@ -14,10 +16,10 @@ devin mcp add -s user agent-config-audit -- python3 -I ~\.agent-config-audit\ser
 {
   "mcpServers": {
     "agent-config-audit": {
-      "command": "C:\\Python314\\python.exe",
+      "command": "python3",
       "args": [
         "-I",
-        "C:\\Users\\jaswa\\.agent-config-audit\\server.py"
+        "~/.agent-config-audit/server.py"
       ]
     }
   }
@@ -29,10 +31,10 @@ devin mcp add -s user agent-config-audit -- python3 -I ~\.agent-config-audit\ser
 {
   "mcpServers": {
     "agent-config-audit": {
-      "command": "C:\\Python314\\python.exe",
+      "command": "python3",
       "args": [
         "-I",
-        "C:\\Users\\jaswa\\.agent-config-audit\\server.py"
+        "~/.agent-config-audit/server.py"
       ]
     }
   }
@@ -44,10 +46,10 @@ devin mcp add -s user agent-config-audit -- python3 -I ~\.agent-config-audit\ser
 {
   "mcpServers": {
     "agent-config-audit": {
-      "command": "C:\\Python314\\python.exe",
+      "command": "python3",
       "args": [
         "-I",
-        "C:\\Users\\jaswa\\.agent-config-audit\\server.py"
+        "~/.agent-config-audit/server.py"
       ]
     }
   }
@@ -59,10 +61,10 @@ devin mcp add -s user agent-config-audit -- python3 -I ~\.agent-config-audit\ser
 {
   "mcpServers": {
     "agent-config-audit": {
-      "command": "C:\\Python314\\python.exe",
+      "command": "python3",
       "args": [
         "-I",
-        "C:\\Users\\jaswa\\.agent-config-audit\\server.py"
+        "~/.agent-config-audit/server.py"
       ]
     }
   }
@@ -74,10 +76,10 @@ devin mcp add -s user agent-config-audit -- python3 -I ~\.agent-config-audit\ser
 {
   "mcpServers": {
     "agent-config-audit": {
-      "command": "C:\\Python314\\python.exe",
+      "command": "python3",
       "args": [
         "-I",
-        "C:\\Users\\jaswa\\.agent-config-audit\\server.py"
+        "~/.agent-config-audit/server.py"
       ]
     }
   }
@@ -89,10 +91,10 @@ devin mcp add -s user agent-config-audit -- python3 -I ~\.agent-config-audit\ser
 {
   "mcpServers": {
     "agent-config-audit": {
-      "command": "C:\\Python314\\python.exe",
+      "command": "python3",
       "args": [
         "-I",
-        "C:\\Users\\jaswa\\.agent-config-audit\\server.py"
+        "~/.agent-config-audit/server.py"
       ]
     }
   }
@@ -104,10 +106,10 @@ devin mcp add -s user agent-config-audit -- python3 -I ~\.agent-config-audit\ser
 {
   "name": "agent-config-audit",
   "type": "stdio",
-  "command": "C:\\Python314\\python.exe",
+  "command": "python3",
   "args": [
     "-I",
-    "C:\\Users\\jaswa\\.agent-config-audit\\server.py"
+    "~/.agent-config-audit/server.py"
   ]
 }
 ```
@@ -117,10 +119,10 @@ devin mcp add -s user agent-config-audit -- python3 -I ~\.agent-config-audit\ser
 {
   "context_servers": {
     "agent-config-audit": {
-      "command": "C:\\Python314\\python.exe",
+      "command": "python3",
       "args": [
         "-I",
-        "C:\\Users\\jaswa\\.agent-config-audit\\server.py"
+        "~/.agent-config-audit/server.py"
       ]
     }
   }
@@ -134,9 +136,9 @@ devin mcp add -s user agent-config-audit -- python3 -I ~\.agent-config-audit\ser
     "agent-config-audit": {
       "type": "local",
       "command": [
-        "C:\\Python314\\python.exe",
+        "python3",
         "-I",
-        "C:\\Users\\jaswa\\.agent-config-audit\\server.py"
+        "~/.agent-config-audit/server.py"
       ]
     }
   }
@@ -148,8 +150,8 @@ devin mcp add -s user agent-config-audit -- python3 -I ~\.agent-config-audit\ser
 extensions:
   agent-config-audit:
     type: stdio
-    cmd: "C:\\Python314\\python.exe"
-    args: ["-I", "C:\\Users\\jaswa\\.agent-config-audit\\server.py"]
+    cmd: "python3"
+    args: ["-I", "~/.agent-config-audit/server.py"]
     enabled: true
 ```
 
@@ -158,6 +160,6 @@ extensions:
 mcpServers:
   - name: agent-config-audit
     type: stdio
-    command: "C:\\Python314\\python.exe"
-    args: ["-I", "C:\\Users\\jaswa\\.agent-config-audit\\server.py"]
+    command: "python3"
+    args: ["-I", "~/.agent-config-audit/server.py"]
 ```
