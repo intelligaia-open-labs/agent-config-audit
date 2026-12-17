@@ -110,6 +110,14 @@ There are two families of file:
 
 The recording is real output against a demo workspace: a repo seeded with an AI-Hulud-style kit (from `tests/test_scan.py`) and a clean one. It shows install, a scan that exits `2`, a clean pass that exits `0`, and the subagent's triage report through `claude -p`. Full quality: [`docs/demo/demo.mp4`](docs/demo/demo.mp4).
 
+## Guides
+
+| Guide | For |
+|---|---|
+| [Rolling this out to a team](docs/team-rollout.md) | Engineering leaders: five steps from first scan to a required CI check |
+| [Reading the results](docs/reading-results.md) | Anyone triaging a finding, including what a clean result doesn't cover |
+| [Contributing](CONTRIBUTING.md) | Adding a rule or a tool, or reporting a false positive |
+
 ## What's in the box
 
 | Path | What it is |
