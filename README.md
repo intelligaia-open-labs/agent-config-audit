@@ -8,6 +8,55 @@
 
 > Built from the AI-Hulud playbook by Rishikesh Chandra, CTO at Intelligaia, with Jaswant Singh, Senior Software Engineer ([article](https://www.linkedin.com/pulse/ai-coding-agent-security-after-ai-hulud-your-config-files-chandra-gu4rc)). Research and IOCs: [AIR Security](https://www.air.security/blog-posts/ai-hulud).
 
+## Example prompts
+
+Paste any of these into Claude Code, Codex, Gemini CLI, Cursor, Copilot or any other tool where it's installed. In tools that use slash commands, start with `/agent-config-audit` instead (for example `/agent-config-audit ~/Downloads/new-repo`).
+
+**Before you open something**
+```text
+Use agent-config-auditor on ~/Downloads/new-repo. I haven't opened it in any editor yet. Is it safe to open in Cursor and Claude Code?
+```
+```text
+Audit https://github.com/some-org/some-repo with agent-config-auditor before I clone it. Include the GitHub push-time check.
+```
+
+**Sweep your machine or your org**
+```text
+Use agent-config-auditor to check this machine and every repo under ~/code for the AI-Hulud worm. Give me a COMPROMISED / SUSPICIOUS / CLEAN verdict per repo.
+```
+```text
+Run agent-config-auditor on gh:my-org/repo-a gh:my-org/repo-b gh:my-org/repo-c and list every repo where hooks, MCP servers or always-on rules are defined.
+```
+```text
+Which of my repos keep plaintext tokens or API keys in agent config files like .claude/settings.local.json or .mcp.json? Use agent-config-auditor and don't print the secrets.
+```
+
+**Understand a finding**
+```text
+agent-config-auditor flagged a SessionStart hook in ~/code/api/.claude/settings.json. Read the hook and any script it calls, and tell me if it's malicious, risky-but-legitimate or a false positive.
+```
+```text
+Use agent-config-auditor to review the agent config changes in the last 30 days of ~/code/web. Flag any commit whose author date doesn't match its commit date.
+```
+
+**If something looks compromised**
+```text
+agent-config-auditor found .github/setup.js over 1 MB and a DontRevokeOrItGoesBoom commit in ~/code/payments. Walk me through the incident response in the right order. Don't run or delete anything.
+```
+
+**Harden a repo**
+```text
+Use agent-config-auditor to harden ~/code/web: draft a CODEOWNERS for every agent config path, add the agent-config-guard CI workflow pinned to a commit SHA, and list wildcard permissions I should tighten. Show me the diffs before writing.
+```
+```text
+Write a Claude Code managed-settings.json for our org that blocks repo hooks, auto-enabled MCP servers and reads of ~/.ssh and ~/.aws, based on agent-config-auditor's template.
+```
+
+**From any MCP client** (after `install.py --register-mcp`)
+```text
+Call the scan_agent_configs tool on ~/code with min_severity HIGH, then use the audit prompt to triage the results.
+```
+
 ---
 
 ## Why this exists
