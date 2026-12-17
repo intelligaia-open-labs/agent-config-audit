@@ -44,6 +44,12 @@ SHORT = ("Audit repos and this machine for AI-coding-agent config attacks (AI-Hu
          "Use before opening an unfamiliar repo, to check for AI-Hulud, or to harden agent config.")
 
 
+def save(path: Path, content: str):
+    """Write UTF-8 with LF endings (Path.write_text(newline=) needs Python 3.10+)."""
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(content)
+
+
 def q(s: str) -> str:
     return json.dumps(s, ensure_ascii=False)
 
@@ -160,7 +166,7 @@ def write(path: Path, content: str, dry, written):
         print(f"  would write {path}")
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding="utf-8", newline="\n")
+    save(path, content)
 
 
 def install_share(dry, written):
@@ -204,7 +210,7 @@ def main():
             for rel, content in items:
                 f = out / t / rel
                 f.parent.mkdir(parents=True, exist_ok=True)
-                f.write_text(content, encoding="utf-8", newline="\n")
+                save(f, content)
         cli, snippets, ys = mcp_instructions()
         lines = ["# MCP registration (paths shown for the machine that ran --export; re-run install.py for yours)", ""]
         lines += ["```"] + [" ".join(c) for c in cli.values()] + ["```", ""]
@@ -212,8 +218,7 @@ def main():
             lines += [f"**{k}**", "```json", json.dumps(v, indent=2), "```", ""]
         for k, v in ys.items():
             lines += [f"**{k}**", "```yaml", v, "```", ""]
-        (out / "MCP.md").write_text("\n".join(lines).replace(str(HOME), "~").replace(sys.executable, "python3"),
-                                    encoding="utf-8", newline="\n")
+        save(out / "MCP.md", "\n".join(lines).replace(str(HOME), "~").replace(sys.executable, "python3"))
         print(f"exported adapters to {out}")
         return
 

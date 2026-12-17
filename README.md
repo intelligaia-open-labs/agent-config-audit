@@ -1,12 +1,37 @@
+<p align="center"><a href="docs/banner/banner.mp4"><img src="docs/banner/banner.gif" alt="You opened a folder. How AI-Hulud turned coding agent config files into malware" width="100%"></a></p>
+
 # agent-config-audit
 
 <p align="center"><img src="docs/demo/demo.gif" alt="Terminal demo: install, scan a poisoned clone, scan a clean repo, then the subagent's triage report" width="860"></p>
 
 <p align="center"><b>▶ <a href="docs/demo/demo.mp4">Watch the full-quality demo (MP4)</a></b></p>
 
-**A reusable Claude Code subagent and a static scanner for config-file attacks on AI coding agents.** It targets the class of attack shown by the AI-Hulud worm, where opening a repository in Claude Code, Gemini CLI, Cursor, Codex, Copilot or VS Code is enough to run an attacker's code.
+**A reusable security agent for every AI coding tool (Claude Code, Codex, Gemini CLI, Cursor, Copilot, Windsurf/Devin, Cline, Kiro, Junie, opencode and more), plus a static scanner and MCP server, for config-file attacks on AI coding agents.** It targets the class of attack shown by the AI-Hulud worm, where opening a repository in Claude Code, Gemini CLI, Cursor, Codex, Copilot or VS Code is enough to run an attacker's code.
 
 > Built from the AI-Hulud playbook by Rishikesh Chandra, CTO at Intelligaia, with Jaswant Singh, Senior Software Engineer ([article](https://www.linkedin.com/pulse/ai-coding-agent-security-after-ai-hulud-your-config-files-chandra-gu4rc)). Research and IOCs: [AIR Security](https://www.air.security/blog-posts/ai-hulud).
+
+## Install with a prompt
+
+Paste this into **any** AI coding tool (Claude Code, Codex, Gemini CLI, Cursor, Copilot, Windsurf/Devin, Cline, opencode, Kiro, Junie…) and it sets everything up for you:
+
+```text
+Install the agent-config-audit security agent for me:
+1. Check that Python 3.9+ and git are installed (python3 --version, or py -3 --version on Windows). If not, tell me how to install them and stop.
+2. Clone https://github.com/intelligaia-open-labs/agent-config-audit into ~/tools/agent-config-audit, or git pull if it's already there.
+3. From that folder, run: python3 install.py --list   (on Windows: py -3 install.py --list) and show me which AI tools were detected.
+4. Run: python3 install.py   to install the agent, skill and commands for every detected tool. Don't use --register-mcp unless I ask.
+5. Run: python3 -I ~/.agent-config-audit/scan.py --help   to confirm the scanner works.
+6. Summarise what was installed where, and tell me which tools I need to restart.
+Don't modify any other files and don't run anything from other repos.
+```
+
+Using **Claude Code only**? This one line is enough:
+
+```text
+/plugin install agent-config-audit --marketplace intelligaia-open-labs/agent-config-audit
+```
+
+To also register the MCP server in every detected tool, add *"also run python3 install.py --register-mcp"* to the install prompt. To remove everything: *"run python3 install.py --uninstall from ~/tools/agent-config-audit"*.
 
 ## Example prompts
 
