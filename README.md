@@ -25,10 +25,11 @@ Install the agent-config-audit security agent for me:
 Don't modify any other files and don't run anything from other repos.
 ```
 
-Using **Claude Code only**? This one line is enough:
+Using **Claude Code only**? Run these two commands, one at a time:
 
 ```text
-/plugin install agent-config-audit --marketplace intelligaia-open-labs/agent-config-audit
+/plugin marketplace add intelligaia-open-labs/agent-config-audit
+/plugin install agent-config-audit@intelligaia-open-labs
 ```
 
 To also register the MCP server in every detected tool, add *"also run python3 install.py --register-mcp"* to the install prompt. To remove everything: *"run python3 install.py --uninstall from ~/tools/agent-config-audit"*.
@@ -154,10 +155,11 @@ The recording is real output against a demo workspace: a repo seeded with an AI-
 
 Requirements: Python 3.9+ and git. There are no pip packages.
 
-**Claude Code, as a plugin.** This works in every session, including web and remote ones:
+**Claude Code, as a plugin.** This works in every session, including web and remote ones. Run the two commands one at a time, then restart Claude Code:
 
 ```
-/plugin install agent-config-audit --marketplace intelligaia-open-labs/agent-config-audit
+/plugin marketplace add intelligaia-open-labs/agent-config-audit
+/plugin install agent-config-audit@intelligaia-open-labs
 ```
 
 **Every other tool, or all at once.** Clone the repo and run the installer:
