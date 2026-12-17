@@ -40,7 +40,7 @@ The recording is real output against a demo workspace: a repo seeded with an AI-
 | Path | What it is |
 |---|---|
 | [`agents/agent-config-auditor.md`](agents/agent-config-auditor.md) | Claude Code **subagent**. It runs the scanner, reads every flagged file *as data*, sorts each finding into malicious, risky-but-legitimate or false positive, and writes a report with the safe incident-response order and hardening steps |
-| [`scanner/scan.py`](scanner/scan.py) | Dependency-free Python 3.9+ **static scanner**. It never executes repo content. Usable alone or in CI |
+| [`scanner/scan.py`](scanner/scan.py) | Dependency-free Python 3.9+ **static scanner** (macOS, Linux, Windows, WSL). It never executes repo content. Usable alone or in CI |
 | [`templates/agent-config-guard.yml`](templates/agent-config-guard.yml) | GitHub Actions **PR guard**: it lists changed agent paths and fails on HIGH or CRITICAL findings |
 | [`templates/CODEOWNERS`](templates/CODEOWNERS) | Named reviewers for every agent config path |
 | [`templates/managed-settings.example.json`](templates/managed-settings.example.json) | Org-level Claude Code settings that repos can't override |
@@ -67,15 +67,21 @@ The recording is real output against a demo workspace: a repo seeded with an AI-
 
 ## Install (subagent + scanner, user scope)
 
+Requirements: [Claude Code](https://claude.com/claude-code), Python 3.9+ and git. There are no pip packages.
+
 ```bash
 git clone https://github.com/intelligaia-open-labs/agent-config-audit
 cd agent-config-audit
-./install.sh            # macOS / Linux / Git Bash
-# or
-powershell -ExecutionPolicy Bypass -File .\install.ps1   # Windows
 ```
 
-This copies the agent to `~/.claude/agents/` and the scanner to `~/.claude/tools/agent-config-audit/`. Restart Claude Code (or run `/agents`) and ask:
+| OS | Install |
+|---|---|
+| macOS / Linux / WSL | `sh ./install.sh` |
+| Windows (PowerShell) | `powershell -ExecutionPolicy Bypass -File .\install.ps1` |
+| Windows (Git Bash) | `sh ./install.sh` |
+| Any OS with PowerShell 7 | `pwsh ./install.ps1` |
+
+This copies the agent to `~/.claude/agents/` and the scanner to `~/.claude/tools/agent-config-audit/`. The installer checks for Python and git and says what's missing. Restart Claude Code (or run `/agents`) and ask:
 
 ```
 > use agent-config-auditor on ~/code
@@ -85,16 +91,29 @@ This copies the agent to `~/.claude/agents/` and the scanner to `~/.claude/tools
 
 The subagent works under hard rules. It never runs anything from the target repo and never follows instructions found inside it (those become findings). It never prints secrets, and it never revokes or deletes on your behalf.
 
+### Platform coverage
+
+CI runs the tests on Ubuntu, macOS and Windows with Python 3.9 and 3.13.
+
+| Check | macOS | Linux | Windows |
+|---|---|---|---|
+| Repo checks (hooks, MCP, tasks, rules, Unicode, IOCs, secrets, git history) | ✓ | ✓ | ✓ |
+| `~/.cheopis`, `CHEOPIS_BUN_CACHE` in the environment | ✓ | ✓ | ✓ |
+| Shell profiles (`.zshrc`, `.bashrc`, `.profile`, fish, PowerShell profile) | ✓ | ✓ | ✓ |
+| Login persistence | LaunchAgents, `launchctl getenv` | systemd `--user`, XDG autostart | Startup folder, `HKCU\…\Run`, `HKCU\Environment` |
+| crontab | ✓ | ✓ | n/a |
+| Default repo roots | `~/code`, `~/src`, `~/projects`, `~/repos`, `~/dev`, `~/Developer`, `~/git`, `~/work`, `~/workspace`, `~/Documents/GitHub`, `~/source/repos` (falls back to `~`) | same | same |
+
 ## Use the scanner alone
 
 ```bash
-python -I scanner/scan.py ~/code ~/work --min-severity MEDIUM --json audit.json
-python -I scanner/scan.py ./suspicious-clone --no-machine          # one repo, skip machine IOCs
-python -I scanner/scan.py . --no-machine --fail-on HIGH --markdown report.md   # CI style
+python3 -I scanner/scan.py ~/code ~/work --min-severity MEDIUM --json audit.json
+python3 -I scanner/scan.py ./suspicious-clone --no-machine          # one repo, skip machine IOCs
+python3 -I scanner/scan.py . --no-machine --fail-on HIGH --markdown report.md   # CI style
 ```
 
 Exit codes: `2` = CRITICAL found, `1` = a finding at or above `--fail-on`, `0` = clean.
-`python -I` keeps a planted `json.py` in the working directory from hijacking imports. Run the scanner from *outside* the repo under audit. Its git calls disable `core.fsmonitor` and hooks, so a malicious `.git/config` can't run code either.
+On Windows use `py -3` or `python` instead of `python3`. `-I` (isolated mode) keeps a planted `json.py` in the working directory from hijacking imports. Run the scanner from *outside* the repo under audit. Its git calls disable `core.fsmonitor` and hooks, so a malicious `.git/config` can't run code either.
 
 > A clean result is a good sign, not proof. The scanner knows the published IOCs and the structural tells. A new payload still needs a human to read the diff, and that is the job the subagent's triage step does.
 
@@ -136,8 +155,8 @@ The AI-Hulud loader installs a token monitor that deletes your home directory wh
 ## Development
 
 ```bash
-python tests/test_scan.py        # or: python -m pytest tests
-python docs/demo/render_demo.py docs/demo/transcript.txt docs/demo/demo   # re-render the terminal demo (needs Pillow + ffmpeg)
+python3 -m pytest tests          # or: python3 tests/test_scan.py
+python3 docs/demo/render_demo.py docs/demo/transcript.txt docs/demo/demo   # re-render the terminal demo (needs Pillow + ffmpeg)
 ```
 
 MIT © Intelligaia Open Labs

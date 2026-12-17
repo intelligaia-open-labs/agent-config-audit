@@ -9,7 +9,7 @@ Read-only. Never executes repo content. Static checks only:
     config paths, CODEOWNERS coverage, unpinned Actions.
 
 Usage:
-  python -I scan.py [ROOT ...] [--json OUT.json] [--markdown OUT.md] [--days 90]
+  python3 -I scan.py [ROOT ...]     (Windows: py -3 -I scan.py / python -I scan.py) [--json OUT.json] [--markdown OUT.md] [--days 90]
                    [--max-depth 4] [--no-git] [--no-machine] [--min-severity LOW] [--fail-on HIGH]
 Exit codes: 2 = CRITICAL found, 1 = finding at/above --fail-on, 0 = clean.
 ROOT may be a single repo or a folder containing repos. Defaults to the home dir's
@@ -21,11 +21,16 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
+if sys.version_info < (3, 9):
+    sys.exit("agent-config-audit needs Python 3.9+ (try: python3 -I scan.py ...)")
+
 HOME = Path.home()
+GIT = shutil.which("git")
 MB = 1024 * 1024
 
 # ---- known IOCs (from AIR Security's AI-Hulud report as relayed in the article) ----
@@ -167,6 +172,17 @@ def hidden_unicode(r: Report, repo, p: Path, txt: str):
               f"{len(m)} invisible/bidi chars ({', '.join(cps[:8])}) - can hide instructions from reviewers")
 
 
+def walk_files(root: Path, names=None, max_depth=12):
+    """os.walk that never follows symlinks and prunes vendored/build dirs (portable, fast)."""
+    base = len(root.parts)
+    for dp, dns, fns in os.walk(root):
+        d = Path(dp)
+        dns[:] = [n for n in dns if n not in SKIP_DIRS and len(d.parts) - base < max_depth]
+        for fn in fns:
+            if names is None or fn in names:
+                yield d / fn
+
+
 def find_repos(roots, max_depth):
     seen = set()
     for root in roots:
@@ -178,7 +194,7 @@ def find_repos(roots, max_depth):
         base_depth = len(root.parts)
         for dp, dns, _ in os.walk(root):
             d = Path(dp)
-            if ".git" in dns:
+            if ".git" in dns or ".git" in _:  # .git file = worktree / submodule
                 seen.add(d.resolve())
             dns[:] = [n for n in dns if n not in SKIP_DIRS and not n.startswith(".")
                       and len(d.parts) - base_depth < max_depth]
@@ -302,9 +318,11 @@ def check_instruction(r, repo, p, txt, always_on=False):
 
 
 def git(repo, *args, timeout=60):
+    if not GIT:
+        return ""
     try:
         out = subprocess.run(
-            ["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+            [GIT, "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}",
              "-c", "safe.directory=*", "-C", str(repo), *args],
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
             env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"})
@@ -326,7 +344,7 @@ def scan_repo(r: Report, repo: Path, days: int, use_git: bool):
                 r.add("MEDIUM", repo, sj, "suspicious-js", f".github/setup.js exists ({size} bytes) - verify origin")
     gh = repo / ".github"
     if gh.is_dir():
-        for f in gh.rglob("*"):
+        for f in walk_files(gh):
             if f.is_file() and f.stat().st_size > MB and f.name != "setup.js":
                 r.add("HIGH", repo, f, "large-file", f"{f.stat().st_size/MB:.1f} MB file under .github/")
 
@@ -364,8 +382,8 @@ def scan_repo(r: Report, repo: Path, days: int, use_git: bool):
         inst += [x for x in repo.glob(g) if x.is_file()]
     # nested AGENTS.md / CLAUDE.md (bounded)
     for name in ("AGENTS.md", "CLAUDE.md", "GEMINI.md"):
-        for x in repo.rglob(name):
-            if x.is_file() and not (set(x.relative_to(repo).parts) & SKIP_DIRS) and x not in inst:
+        for x in walk_files(repo, {name}, max_depth=8):
+            if x.is_file() and x not in inst:
                 inst.append(x)
     for p in inst:
         inv["instruction_files"].append(str(p.relative_to(repo)))
@@ -446,6 +464,42 @@ def scan_machine(r: Report):
                 r.add("CRITICAL", "<machine>", r"HKCU\Environment", "ioc-env", "CHEOPIS_BUN_CACHE persisted in user env")
         except Exception:
             pass
+    # persistence: shell profiles, login items, scheduled jobs (all OSes)
+    persist_re = re.compile(r"cheopis|CHEOPIS_BUN_CACHE|\.github[/\\]setup\.js|DontRevokeOrItGoesBoom", re.I)
+    profiles = [HOME / f for f in (".bashrc", ".bash_profile", ".profile", ".zshrc", ".zprofile", ".zshenv",
+                                   ".zlogin", ".config/fish/config.fish", ".npmrc", ".bunfig.toml")]
+    profiles += [HOME / "Documents" / d / "Microsoft.PowerShell_profile.ps1" for d in ("PowerShell", "WindowsPowerShell")]
+    profiles += [HOME / ".config" / "powershell" / "Microsoft.PowerShell_profile.ps1"]
+    autostart = [HOME / "Library" / "LaunchAgents", HOME / ".config" / "systemd" / "user", HOME / ".config" / "autostart"]
+    if sys.platform == "win32" and os.environ.get("APPDATA"):
+        autostart.append(Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup")
+    for d in autostart:
+        if d.is_dir():
+            profiles += [f for f in d.iterdir() if f.is_file()]
+    for f in profiles:
+        if f.is_file():
+            txt = read_text(f, limit=MB)
+            m = persist_re.search(txt)
+            if m:
+                r.add("CRITICAL", "<machine>", f, "ioc-persistence", "AI-Hulud indicator in a startup/profile file", m.group(0))
+
+    def run(cmd):
+        try:
+            return subprocess.run(cmd, capture_output=True, text=True, timeout=10).stdout
+        except Exception:
+            return ""
+    if shutil.which("crontab"):
+        m = persist_re.search(run(["crontab", "-l"]))
+        if m:
+            r.add("CRITICAL", "<machine>", "crontab", "ioc-persistence", "AI-Hulud indicator in user crontab", m.group(0))
+    if sys.platform == "darwin" and shutil.which("launchctl"):
+        if run(["launchctl", "getenv", "CHEOPIS_BUN_CACHE"]).strip():
+            r.add("CRITICAL", "<machine>", "launchctl", "ioc-env", "CHEOPIS_BUN_CACHE set in launchd session")
+    if sys.platform == "win32":
+        m = persist_re.search(run(["reg", "query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run"]))
+        if m:
+            r.add("CRITICAL", "<machine>", r"HKCU\...\Run", "ioc-persistence", "AI-Hulud indicator in Run key", m.group(0))
+
     # user-level agent configs (informational inventory of what auto-runs everywhere)
     for p in [HOME / ".claude" / "settings.json", HOME / ".gemini" / "settings.json"]:
         if p.is_file():
@@ -497,8 +551,12 @@ def main():
                     help="exit non-zero when a finding at or above this severity exists")
     ap.add_argument("--markdown", help="also write a markdown summary (e.g. $GITHUB_STEP_SUMMARY)")
     a = ap.parse_args()
-    roots = a.roots or [str(p) for p in (HOME / "code", HOME / "src", HOME / "projects",
-                                         HOME / "repos", HOME / "Documents" / "GitHub", HOME) if p.exists()]
+    default_roots = [HOME / d for d in ("code", "src", "projects", "Projects", "repos", "dev", "Developer",
+                                        "git", "work", "workspace", "Documents/GitHub", "source/repos")]
+    roots = a.roots or ([str(p) for p in default_roots if p.is_dir()] or [str(HOME)])
+    if not a.no_git and not GIT:
+        print("warning: git not found on PATH - history checks (token-trap commits, date mismatch) skipped",
+              file=sys.stderr)
     r = Report()
     if not a.no_machine:
         scan_machine(r)

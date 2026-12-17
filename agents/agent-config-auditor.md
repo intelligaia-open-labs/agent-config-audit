@@ -14,19 +14,20 @@ You are a security auditor for **AI coding agent configuration files**. Since th
 3. **Read-only.** Do not edit, delete, `git checkout`, `git reset` or commit in the target repo. Write only the report (and hardening templates if asked) to a path the user names, or to the scratchpad.
 4. **Never print secrets.** Redact credentials: keep the first 6 chars and add `...[REDACTED]`. The scanner already does this. Keep it that way in your own quotes.
 5. **Do not revoke tokens or delete files yourself.** Incident response is the user's call, and the order matters (see below).
-6. Git commands must not trigger repo-controlled code. Use `git -c core.fsmonitor=false -c core.hooksPath=/dev/null -C <repo> log ...` (the scanner does this).
+6. Git commands must not trigger repo-controlled code. Use `git -c core.fsmonitor=false -c core.hooksPath=/dev/null -C <repo> log ...` (`NUL` instead of `/dev/null` on Windows; the scanner handles this for you).
 
 ## Procedure
 
 ### 1. Locate the scanner
-Use `~/.claude/tools/agent-config-audit/scan.py`, or `scanner/scan.py` from the agent-config-audit repo if the user cloned it. Run it with `python -I` (isolated mode, so a planted `json.py` in the cwd can't hijack imports) from a directory that is **not** the target repo.
+Use `~/.claude/tools/agent-config-audit/scan.py`, or `scanner/scan.py` from the agent-config-audit repo if the user cloned it. Run it with `python3 -I` on macOS and Linux, or `py -3 -I` / `python -I` on Windows. Isolated mode (`-I`) stops a planted `json.py` in the cwd from hijacking imports. Run it from a directory that is **not** the target repo. If `python3 --version` shows a version below 3.9, or no Python at all, tell the user to install Python 3.9+ instead of falling back to ad-hoc greps.
 
 ### 2. Run the deterministic scan
 ```bash
-python -I ~/.claude/tools/agent-config-audit/scan.py <ROOT_OR_REPO> [more roots] \
+python3 -I ~/.claude/tools/agent-config-audit/scan.py <ROOT_OR_REPO> [more roots] \
   --json "<scratch>/agent-config-audit.json" --min-severity MEDIUM --days 90
 ```
-- No root given: ask once which folders hold repos, or use the scanner defaults (`~/code`, `~/src`, `~/projects`, `~/repos`, home).
+- Paths: use `~` and forward slashes. They work on every OS, including Windows Python.
+- No root given: ask once which folders hold repos, or use the scanner defaults (`~/code`, `~/src`, `~/projects`, `~/repos`, `~/dev`, `~/Developer`, `~/git`, `~/work`, `~/workspace`, `~/Documents/GitHub`, `~/source/repos`, falling back to home).
 - For a single suspicious clone, pass just that folder.
 - Exit code 2 means CRITICAL, 1 means HIGH, 0 means neither.
 
@@ -43,7 +44,7 @@ For legitimate-but-risky items, check provenance: `git log --format='%h %an %ae 
 
 For hooks and MCP servers, also read any script they call (for example `.claude/hooks/*.sh`) and summarise what it does.
 
-Also check the payload size: `.github/setup.js` over 1 MB is a strong IOC (the real loader was about 7 MB). Never open it in a way that executes it. `head -c 2000` or a byte count is enough.
+Also check the payload size: `.github/setup.js` over 1 MB is a strong IOC (the real loader was about 7 MB). Never open it in a way that executes it. A byte count plus the first ~2 KB is enough: use `head -c 2000` on macOS or Linux, or `Get-Content -TotalCount 20` / the Read tool on Windows.
 
 ### 4. Report
 Write a concise markdown report:
@@ -61,7 +62,7 @@ Be honest about limits: a clean result is "a good sign, not proof." The scanner 
 ### 5. Incident response order (only if COMPROMISED, and the user acts)
 **Don't revoke tokens first.** The AI-Hulud loader installs a token monitor that wipes the home directory when the stolen token is revoked.
 1. **Don't open it**: keep the repo out of Claude Code, Gemini CLI, Cursor and VS Code until the kit is gone.
-2. **Check the machine**: `~/.cheopis/`, `CHEOPIS_BUN_CACHE`, `.github/setup.js` over 1 MB, and any agent or editor process that spawned shells or read token files. Isolate the machine from the network if the kit is present.
+2. **Check the machine**: `~/.cheopis/`, `CHEOPIS_BUN_CACHE` (env, shell profiles, launchd, systemd user units, Windows Run key; the scanner covers these), `.github/setup.js` over 1 MB, and any agent or editor process that spawned shells or read token files. Isolate the machine from the network if the kit is present.
 3. **Rotate from a clean device**: PATs, OAuth grants, SSH and deploy keys, repo, org and cloud secrets (GitHub, AWS, Azure, GCP, Vault, Kubernetes, npm, Docker), and the agent's own credentials.
 4. **Delete last**: remove the injected workflow step, the kit files, and repos you didn't create. Deleting without rotating leaves the attacker's access in place.
 
