@@ -42,7 +42,7 @@ Copy [`templates/agent-config-guard.yml`](../templates/agent-config-guard.yml) t
 The template downloads the scanner from `main`. Before relying on it, pin the download to a commit you have reviewed, so a change in this repo can't change your CI:
 
 ```bash
-curl -fsSL "https://raw.githubusercontent.com/intelligaia-open-labs/agent-config-audit/663ea8761313502558ccf999150a6133ca67048c/scanner/scan.py" -o "$RUNNER_TEMP/scan.py"
+curl -fsSL "https://raw.githubusercontent.com/intelligaia-open-labs/agent-config-audit/fa57a2c75c94cd31ea8734ecbdea426dae0f6718/scanner/scan.py" -o "$RUNNER_TEMP/scan.py"
 ```
 
 To start in report-only mode, change `--fail-on HIGH` to `--fail-on NONE`. Switch back once the existing findings are sorted out, then make the check required in your branch rules.
