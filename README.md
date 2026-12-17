@@ -1,20 +1,18 @@
 # agent-config-audit
 
-**A reusable Claude Code subagent and a static scanner for config-file attacks on AI coding agents.** It targets the class of attack shown by the AI-Hulud worm, where opening a repository in Claude Code, Gemini CLI, Cursor, Codex, Copilot or VS Code is enough to run an attacker's code.
-
-<p align="center"><img src="docs/img/spread.gif" alt="How the AI-Hulud worm spreads through agent config files and stolen GitHub tokens" width="860"></p>
-
-> Based on Rishikesh Chandra's article [*AI coding agent security after AI-Hulud: your config files are now executable*](https://www.linkedin.com/pulse/ai-coding-agent-security-after-ai-hulud-your-config-files-chandra-gu4rc), which summarises [AIR Security's AI-Hulud report](https://www.air.security/blog-posts/ai-hulud). The animated figures are from the article, by Rishikesh Chandra (CTO, Intelligaia).
-
-## Demo
-
 <p align="center"><img src="docs/demo/demo.gif" alt="Terminal demo: install, scan a poisoned clone, scan a clean repo, then the subagent's triage report" width="860"></p>
 
-The recording is real output against a demo workspace: a repo seeded with an AI-Hulud-style kit (from `tests/test_scan.py`) and a clean one. It shows install, a scan that exits `2`, a clean pass that exits `0`, and the subagent's triage report through `claude -p`. Full quality: [`docs/demo/demo.mp4`](docs/demo/demo.mp4).
+<p align="center"><b>▶ <a href="docs/demo/demo.mp4">Watch the full-quality demo (MP4)</a></b></p>
+
+**A reusable Claude Code subagent and a static scanner for config-file attacks on AI coding agents.** It targets the class of attack shown by the AI-Hulud worm, where opening a repository in Claude Code, Gemini CLI, Cursor, Codex, Copilot or VS Code is enough to run an attacker's code.
+
+> Built from the AI-Hulud playbook by Rishikesh Chandra, CTO at Intelligaia ([article](https://www.linkedin.com/pulse/ai-coding-agent-security-after-ai-hulud-your-config-files-chandra-gu4rc)). Research and IOCs: [AIR Security](https://www.air.security/blog-posts/ai-hulud).
 
 ---
 
 ## Why this exists
+
+<p align="center"><img src="docs/img/spread.gif" alt="How the AI-Hulud worm spreads through agent config files and stolen GitHub tokens" width="860"></p>
 
 Supply-chain defences watch `npm install`. AI-Hulud skipped that step. With stolen GitHub tokens it committed a small kit into hundreds of repos, reusing each repo's previous commit message and date so the commits blended into history. When a developer opened the folder in an agent and trusted it, a hook, task or rule launched a ~7 MB loader that harvested GitHub, cloud, npm, Docker, SSH and Claude credentials. Those credentials then seeded the next repos.
 
@@ -32,6 +30,10 @@ There are two families of file:
 <p align="center"><img src="docs/img/attack-surface.gif" alt="Agent config files across Claude Code, Gemini CLI, Codex, Cursor, Copilot and VS Code" width="860"></p>
 
 ---
+
+## About the demo
+
+The recording is real output against a demo workspace: a repo seeded with an AI-Hulud-style kit (from `tests/test_scan.py`) and a clean one. It shows install, a scan that exits `2`, a clean pass that exits `0`, and the subagent's triage report through `claude -p`. Full quality: [`docs/demo/demo.mp4`](docs/demo/demo.mp4).
 
 ## What's in the box
 
@@ -137,10 +139,5 @@ The AI-Hulud loader installs a token monitor that deletes your home directory wh
 python tests/test_scan.py        # or: python -m pytest tests
 python docs/demo/render_demo.py docs/demo/transcript.txt docs/demo/demo   # re-render the terminal demo (needs Pillow + ffmpeg)
 ```
-
-## Credits
-
-* Rishikesh Chandra, [*AI coding agent security after AI-Hulud*](https://www.linkedin.com/pulse/ai-coding-agent-security-after-ai-hulud-your-config-files-chandra-gu4rc): the playbook, the IR order and the animated figures.
-* [AIR Security](https://www.air.security/blog-posts/ai-hulud): the original AI-Hulud research and IOCs.
 
 MIT © Intelligaia Open Labs
