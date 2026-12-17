@@ -29,6 +29,7 @@ python3 -I ~/.claude/tools/agent-config-audit/scan.py <ROOT_OR_REPO> [more roots
 - Paths: use `~` and forward slashes. They work on every OS, including Windows Python.
 - No root given: ask once which folders hold repos, or use the scanner defaults (`~/code`, `~/src`, `~/projects`, `~/repos`, `~/dev`, `~/Developer`, `~/git`, `~/work`, `~/workspace`, `~/Documents/GitHub`, `~/source/repos`, falling back to home).
 - For a single suspicious clone, pass just that folder.
+- For a GitHub repo the user hasn't cloned (or shouldn't open), pass the URL or `gh:owner/repo`. The scanner clones it safely to a temp dir, scans it and deletes it. With `gh` logged in it also checks GitHub's push log for `backdated-push`. Never clone it yourself into the user's workspace.
 - Exit code 2 means CRITICAL, 1 means HIGH, 0 means neither.
 
 ### 3. Triage (this is your real job)

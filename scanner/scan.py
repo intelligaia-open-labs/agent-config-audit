@@ -520,9 +520,92 @@ def scan_machine(r: Report):
                     check_mcp(r, f"<machine:{proj}>", cj, cfg)
 
 
+REMOTE_RE = re.compile(r"^(https?://|ssh://|git@)|^github\.com/|^gh:", re.I)
+GH_SLUG = re.compile(r"github\.com[:/]+([^/\s]+)/([^/\s]+?)(?:\.git)?/?$|^gh:([^/\s]+)/([^/\s]+)$", re.I)
+
+
+def _rm_tree(path):
+    import stat
+    def onerr(func, p, _exc):  # git packs are read-only on Windows
+        try:
+            os.chmod(p, stat.S_IWRITE); func(p)
+        except OSError:
+            pass
+    shutil.rmtree(path, onerror=onerr)
+
+
+def clone_remote(spec: str, dest: Path):
+    """Clone a remote repo for static inspection with every git execution path disabled.
+    Blobless partial clone keeps it fast; full history of commits/trees is kept for date checks."""
+    m = GH_SLUG.search(spec)
+    url = spec
+    if spec.lower().startswith("gh:") and m:
+        url = f"https://github.com/{m.group(3)}/{m.group(4)}.git"
+    elif spec.lower().startswith("github.com/"):
+        url = "https://" + spec
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_LFS_SKIP_SMUDGE": "1",
+           "GIT_CONFIG_NOSYSTEM": "1", "GIT_ALLOW_PROTOCOL": "https:ssh:git"}
+    cmd = [GIT, "-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false", "-c", "core.symlinks=false",
+           "-c", "protocol.file.allow=never", "-c", "filter.lfs.smudge=", "-c", "filter.lfs.process=",
+           "-c", "filter.lfs.required=false", "clone", "--quiet", "--filter=blob:none",
+           "--no-recurse-submodules", url, str(dest)]
+    p = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=900, stdin=subprocess.DEVNULL)
+    if p.returncode != 0:
+        raise RuntimeError(p.stderr.strip()[-400:] or "git clone failed")
+    slug = (m.group(1) or m.group(3), (m.group(2) or m.group(4))) if m else None
+    return slug
+
+
+def github_push_check(r: "Report", repo: Path, label: str, slug, days: int):
+    """AI-Hulud reused old commit dates; GitHub's activity log has the real push time.
+    Flag pushes that changed agent config paths with commits authored much earlier."""
+    if not slug or not shutil.which("gh"):
+        return
+    try:
+        p = subprocess.run(["gh", "api", f"repos/{slug[0]}/{slug[1]}/activity?per_page=100&time_period=quarter"],
+                           capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+        acts = json.loads(p.stdout) if p.returncode == 0 else []
+    except Exception:
+        acts = []
+    if not isinstance(acts, list):
+        return
+    from datetime import datetime
+    agent_prefixes = tuple(x.rstrip("/") for x in AGENT_PATHS_FOR_GIT)
+    for a in acts:
+        if a.get("activity_type") not in ("push", "force_push"):
+            continue
+        before, after, ts = a.get("before", ""), a.get("after", ""), a.get("timestamp", "")
+        if not after or set(after) == {"0"}:
+            continue
+        files = ""
+        if before and set(before) != {"0"}:
+            files = git(repo, "diff", "--name-only", before, after)  # empty if `before` is gone (force push)
+        if not files:
+            files = git(repo, "show", "--name-only", "--format=", after)
+        hits = [f for f in files.splitlines() if f.startswith(agent_prefixes) or f.split("/")[-1] in
+                ("CLAUDE.md", "AGENTS.md", "GEMINI.md")]
+        if not hits:
+            continue
+        adate = git(repo, "log", "-1", "--format=%aI", after).strip()
+        actor = (a.get("actor") or {}).get("login", "?")
+        try:
+            pushed = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+            authored = datetime.fromisoformat(adate)
+            lag = (pushed - authored).days
+        except Exception:
+            lag = 0
+        detail = f"{a.get('activity_type')} by {actor} at {ts} to {a.get('ref', '?')} changed {', '.join(hits[:5])}"
+        if lag >= 2:
+            r.add("HIGH", repo, hits[0], "backdated-push",
+                  f"commit {after[:8]} authored {adate[:10]} but pushed {ts[:10]} ({lag} days later) - AI-Hulud "
+                  f"reused old dates. {detail}")
+        else:
+            r.add("INFO", repo, hits[0], "agent-config-push", detail)
+
+
 def short(repo: str) -> str:
     """Repo path relative to cwd when inside it, for readable terminal output."""
-    if repo.startswith("<"):
+    if repo.startswith("<") or REMOTE_RE.search(repo):
         return repo
     try:
         rel = os.path.relpath(repo)
@@ -540,7 +623,8 @@ def main():
     except Exception:
         pass
     ap = argparse.ArgumentParser()
-    ap.add_argument("roots", nargs="*")
+    ap.add_argument("roots", nargs="*", help="local repos/folders, or remote repos: https://github.com/o/r, "
+                    "git@github.com:o/r.git, gh:o/r (cloned read-only to a temp dir, scanned, deleted)")
     ap.add_argument("--json")
     ap.add_argument("--days", type=int, default=90)
     ap.add_argument("--max-depth", type=int, default=4)
@@ -560,13 +644,37 @@ def main():
     r = Report()
     if not a.no_machine:
         scan_machine(r)
-    repos = find_repos(roots, a.max_depth)
-    r.repos = [str(x) for x in repos]
+    local_roots = [x for x in roots if not REMOTE_RE.search(x)]
+    remote = [x for x in roots if REMOTE_RE.search(x)]
+    repos = find_repos(local_roots, a.max_depth) if local_roots else []
     for repo in repos:
         try:
             scan_repo(r, repo, a.days, not a.no_git)
         except Exception as ex:  # keep going
             r.add("LOW", repo, "", "scan-error", repr(ex))
+    import tempfile
+    for spec in remote:
+        if not GIT:
+            r.add("LOW", spec, "", "scan-error", "git is required to scan a remote repo"); continue
+        tmp = Path(tempfile.mkdtemp(prefix="aca-"))
+        dest = tmp / "repo"
+        try:
+            print(f"cloning {spec} (blobless, hooks/LFS/submodules disabled) ...", file=sys.stderr)
+            slug = clone_remote(spec, dest)
+            n0 = len(r.findings)
+            scan_repo(r, dest, a.days, not a.no_git)
+            github_push_check(r, dest, spec, slug, a.days)
+            for f in r.findings[n0:]:
+                f["repo"] = spec
+            for inv in r.inventory:
+                if inv["repo"] == str(dest):
+                    inv["repo"] = spec
+            repos.append(spec)
+        except Exception as ex:
+            r.add("LOW", spec, "", "scan-error", f"could not clone/scan: {ex}")
+        finally:
+            _rm_tree(tmp)
+    r.repos = [str(x) for x in repos]
     r.findings.sort(key=lambda f: (SEV_ORDER[f["severity"]], f["repo"], f["path"]))
     result = {"roots": roots, "repos_scanned": len(repos), "repos": r.repos,
               "counts": {s: sum(f["severity"] == s for f in r.findings) for s in SEV_ORDER},

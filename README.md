@@ -112,6 +112,16 @@ python3 -I scanner/scan.py ./suspicious-clone --no-machine          # one repo, 
 python3 -I scanner/scan.py . --no-machine --fail-on HIGH --markdown report.md   # CI style
 ```
 
+### Scan a GitHub repo without cloning it yourself
+
+```bash
+python3 -I scanner/scan.py https://github.com/owner/repo --no-machine
+python3 -I scanner/scan.py gh:owner/repo gh:owner/other-repo --no-machine     # shorthand, several at once
+python3 -I scanner/scan.py git@github.com:owner/private-repo.git               # uses your git/gh credentials
+```
+
+The repo is cloned into a temp folder as a blobless partial clone. Hooks, `core.fsmonitor`, LFS smudge, submodules, symlinks and `file://` transport are all disabled, so nothing from the repo can run. It is scanned, then deleted. With the [`gh` CLI](https://cli.github.com) logged in, it also reads GitHub's **push activity log** and flags `backdated-push`: a push that changed agent config with a commit authored days earlier. That is AI-Hulud's exact tell, because the commit date can be faked but the push time can't.
+
 Exit codes: `2` = CRITICAL found, `1` = a finding at or above `--fail-on`, `0` = clean.
 On Windows use `py -3` or `python` instead of `python3`. `-I` (isolated mode) keeps a planted `json.py` in the working directory from hijacking imports. Run the scanner from *outside* the repo under audit. Its git calls disable `core.fsmonitor` and hooks, so a malicious `.git/config` can't run code either.
 
