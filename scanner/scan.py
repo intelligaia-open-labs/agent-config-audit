@@ -191,12 +191,19 @@ def read_text(p: Path, limit=2 * MB) -> str:
         return ""
 
 
+JSONC_TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|//[^\r\n]*|/\*.*?\*/', re.S)
+JSONC_COMMA = re.compile(r'("(?:\\.|[^"\\])*")|,(?=\s*[}\]])')
+
+
 def load_json(p: Path):
-    txt = read_text(p)
-    # tolerate JSONC (VS Code): strip // and /* */ comments and trailing commas
-    txt = re.sub(r"/\*.*?\*/", "", txt, flags=re.S)
-    txt = re.sub(r"(?m)^\s*//.*$", "", txt)
-    txt = re.sub(r",(\s*[}\]])", r"\1", txt)
+    """Parse JSON, or JSONC as VS Code does (comments, trailing commas). Strings are never altered."""
+    txt = read_text(p).lstrip("\ufeff")
+    try:
+        return json.loads(txt)
+    except Exception:
+        pass
+    txt = JSONC_TOKEN.sub(lambda m: m.group(0) if m.group(0).startswith('"') else " ", txt)
+    txt = JSONC_COMMA.sub(lambda m: m.group(1) or "", txt)
     try:
         return json.loads(txt)
     except Exception:
@@ -444,7 +451,7 @@ def check_multi_tool(r, repo, p: Path, label: str):
     data = load_json(p)
     if data is None:
         if txt.strip():
-            r.add("LOW", repo, p, "unparseable-config", f"{label}: could not parse (inspect manually)")
+            r.add("HIGH", repo, p, "unparseable-config", f"{label}: could not parse, so it was NOT checked (inspect manually)")
         return
     # hooks anywhere in the document
     for _k, hooks in _find_keys(data, {"hooks"}, []):
@@ -476,10 +483,22 @@ def check_multi_tool(r, repo, p: Path, label: str):
             r.add("HIGH" if SUSPICIOUS_CMD.search(c) else "MEDIUM", repo, p, "editor-task", "Zed task command", c)
 
 
-def scan_multi_tool(r, repo: Path, inv):
+def config_bases(repo: Path, max_depth=8):
+    """The repo root plus every subfolder that holds its own agent config (monorepo packages)."""
+    markers = {g.split("/")[0] for g in [*EXEC_CONFIGS, *INSTRUCTION_GLOBS, *MULTI_TOOL_EXEC]} - {".github"}
+    bases = [repo]
+    for dp, dns, fns in os.walk(repo):
+        d = Path(dp)
+        if d != repo and markers.intersection(dns + fns):
+            bases.append(d)
+        dns[:] = [n for n in dns if n not in SKIP_DIRS and len(d.parts) - len(repo.parts) < max_depth]
+    return bases
+
+
+def scan_multi_tool(r, repo: Path, inv, base: Path):
     seen = set()
     for g, label in MULTI_TOOL_EXEC.items():
-        for p in repo.glob(g):
+        for p in base.glob(g):
             if p.is_file() and p not in seen:
                 seen.add(p)
                 inv["exec_configs"].append(str(p.relative_to(repo)).replace("\\", "/"))
@@ -518,11 +537,12 @@ def scan_repo(r: Report, repo: Path, days: int, use_git: bool):
                 r.add("HIGH", repo, f, "large-file", f"{f.stat().st_size/MB:.1f} MB file under .github/")
 
     # 2. exec configs
-    for rel in EXEC_CONFIGS:
-        p = repo / rel
+    bases = config_bases(repo)
+    for base, rel in [(b, c) for b in bases for c in EXEC_CONFIGS]:
+        p = base / rel
         if not p.is_file():
             continue
-        inv["exec_configs"].append(rel)
+        inv["exec_configs"].append(str(p.relative_to(repo)).replace("\\", "/"))
         hidden_unicode(r, repo, p, read_text(p))
         check_secrets(r, repo, p, read_text(p))
         if rel.endswith(".toml"):
@@ -532,7 +552,8 @@ def scan_repo(r: Report, repo: Path, days: int, use_git: bool):
             continue
         data = load_json(p)
         if data is None:
-            r.add("LOW", repo, p, "unparseable-config", "could not parse (inspect manually)")
+            if read_text(p).strip():
+                r.add("HIGH", repo, p, "unparseable-config", "could not parse, so it was NOT checked (inspect manually)")
             continue
         if rel.startswith(".claude/"):
             check_claude_settings(r, repo, p, data)
@@ -546,12 +567,16 @@ def scan_repo(r: Report, repo: Path, days: int, use_git: bool):
             check_mcp(r, repo, p, data)
 
     # 2b. every other AI tool's executable config
-    scan_multi_tool(r, repo, inv)
+    for base in bases:
+        scan_multi_tool(r, repo, inv, base)
 
     # 3. instruction files
-    inst = [repo / f for f in INSTRUCTION_FILES if (repo / f).is_file()]
-    for g in INSTRUCTION_GLOBS:
-        inst += [x for x in repo.glob(g) if x.is_file()]
+    inst = []
+    for base in bases:
+        inst += [base / f for f in INSTRUCTION_FILES if (base / f).is_file()]
+        for g in INSTRUCTION_GLOBS:
+            inst += [x for x in base.glob(g) if x.is_file()]
+    inst = list(dict.fromkeys(inst))
     # nested AGENTS.md / CLAUDE.md (bounded)
     for name in ("AGENTS.md", "CLAUDE.md", "GEMINI.md"):
         for x in walk_files(repo, {name}, max_depth=8):
