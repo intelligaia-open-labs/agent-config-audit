@@ -6,7 +6,7 @@
 
 **A reusable Claude Code subagent and a static scanner for config-file attacks on AI coding agents.** It targets the class of attack shown by the AI-Hulud worm, where opening a repository in Claude Code, Gemini CLI, Cursor, Codex, Copilot or VS Code is enough to run an attacker's code.
 
-> Built from the AI-Hulud playbook by Rishikesh Chandra, CTO at Intelligaia ([article](https://www.linkedin.com/pulse/ai-coding-agent-security-after-ai-hulud-your-config-files-chandra-gu4rc)). Research and IOCs: [AIR Security](https://www.air.security/blog-posts/ai-hulud).
+> Built from the AI-Hulud playbook by Rishikesh Chandra, CTO at Intelligaia, with Jaswant Singh ([article](https://www.linkedin.com/pulse/ai-coding-agent-security-after-ai-hulud-your-config-files-chandra-gu4rc)). Research and IOCs: [AIR Security](https://www.air.security/blog-posts/ai-hulud).
 
 ---
 
